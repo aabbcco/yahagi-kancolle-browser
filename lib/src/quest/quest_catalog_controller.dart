@@ -36,6 +36,13 @@ final class QuestCatalogController extends ChangeNotifier {
   DateTime? get lastCheckedAt => _lastCheckedAt;
   String get sourceHost => _sourceHost;
 
+  void replaceDataset(QuestCatalogDataset dataset) {
+    if (_disposed) return;
+    _dataset = dataset;
+    _lastResult = null;
+    notifyListeners();
+  }
+
   Future<QuestCatalogUpdateResult> checkForUpdates() {
     final active = _activeCheck;
     if (active != null) return active;

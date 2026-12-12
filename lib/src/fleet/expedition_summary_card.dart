@@ -1,6 +1,8 @@
 import '../widgets/app_segmented_style.dart';
 import '../theme/app_palette.dart';
 import 'package:flutter/material.dart';
+import '../account/account_session.dart';
+import '../expedition/expedition_selection_store.dart';
 import '../game_state/game_state.dart';
 import '../game_state/game_state_controller.dart';
 import '../layout/flat_style.dart';
@@ -35,12 +37,16 @@ class ExpeditionSummaryCard extends StatefulWidget {
     this.showLogo = true,
     this.showTitle = true,
     this.onOpenDisplaySettings,
+    this.selectionStore,
+    this.accountSession,
   });
 
   final Set<String> visible;
   final bool showLogo;
   final bool showTitle;
   final VoidCallback? onOpenDisplaySettings;
+  final ExpeditionSelectionStore? selectionStore;
+  final AccountSession? accountSession;
   final GameStateController controller;
   final bool collapsed;
   final VoidCallback onToggleCollapse;
@@ -98,6 +104,8 @@ class _ExpeditionSummaryCardState extends State<ExpeditionSummaryCard> {
                 : ExpeditionCheckContent(
                     controller: widget.controller,
                     onOpenDetails: widget.onOpenExpeditionCheck,
+                    selectionStore: widget.selectionStore,
+                    accountSession: widget.accountSession,
                   ),
           ),
         );

@@ -13,6 +13,8 @@ import 'display_mode_controller.dart';
 import 'dashboard_display_mode.dart';
 import 'display_mode_section.dart';
 import 'custom_font_settings_section.dart';
+import 'dual_screen_settings_section.dart';
+import '../dualscreen/dual_screen_controller.dart';
 import 'game_frame_rate_settings.dart';
 import 'game_rendering_mode_controller.dart';
 import 'layout_settings_controller.dart';
@@ -44,6 +46,7 @@ class ScreenSettingsPage extends StatelessWidget with SettingsUIHelpers {
     this.gameFrameRefreshShortcutSettings,
     this.gameRenderingModeController,
     this.isBattleActive = false,
+    this.dualScreenController,
     this.onEditHeaderResources,
     this.onEditDashboardLayout,
     this.onEditHdLayout,
@@ -63,6 +66,7 @@ class ScreenSettingsPage extends StatelessWidget with SettingsUIHelpers {
   final GameFrameRefreshShortcutSettings? gameFrameRefreshShortcutSettings;
   final GameRenderingModeController? gameRenderingModeController;
   final bool isBattleActive;
+  final DualScreenController? dualScreenController;
   final VoidCallback? onEditHeaderResources;
   final VoidCallback? onEditDashboardLayout;
   final VoidCallback? onEditHdLayout;
@@ -322,6 +326,10 @@ class ScreenSettingsPage extends StatelessWidget with SettingsUIHelpers {
                   controller: layoutSettingsController,
                 ),
               ]),
+              if (dualScreenController case final dsController?) ...[
+                const SizedBox(height: 24),
+                DualScreenSettingsSection(controller: dsController),
+              ],
               const SizedBox(height: 24),
               _section(text('settingsGroupLayoutPosition'), [
                 buildSwitchTile(

@@ -18,6 +18,7 @@ import '../game_state/game_state_controller.dart';
 import '../senka/senka_controller.dart';
 import '../kcwiki_report/kcwiki_report_settings.dart';
 import 'layout_settings_controller.dart';
+import '../dualscreen/dual_screen_controller.dart';
 import 'display_mode_controller.dart';
 import 'safety_settings_controller.dart';
 import 'network_settings_controller.dart';
@@ -94,6 +95,7 @@ class SettingsPage extends StatefulWidget {
     this.isBattleActive = false,
     this.diagnosticController,
     this.telemetryController,
+    this.dualScreenController,
     this.onEditHeaderResources,
     this.onEditDashboardLayout,
     this.onEditHdLayout,
@@ -146,6 +148,7 @@ class SettingsPage extends StatefulWidget {
   final bool isBattleActive;
   final DiagnosticController? diagnosticController;
   final TelemetryController? telemetryController;
+  final DualScreenController? dualScreenController;
 
   final VoidCallback? onEditHeaderResources;
   final VoidCallback? onEditDashboardLayout;
@@ -180,6 +183,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ScreenSettingsPage(
           layoutSettingsController: settings.layoutSettingsController,
           displayModeController: settings.displayModeController,
+          dualScreenController: settings.dualScreenController,
           onEditHeaderResources: settings.onEditHeaderResources,
           onEditDashboardLayout: settings.onEditDashboardLayout,
           onEditHdLayout: settings.onEditHdLayout,

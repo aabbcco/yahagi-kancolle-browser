@@ -89,6 +89,11 @@ import 'src/development/development_repository.dart';
 import 'src/fleet/fleet_information_center.dart';
 import 'src/settings/battle_status_effect_settings.dart';
 import 'src/settings/header_resource_settings.dart';
+import 'src/dualscreen/bottom_command_dispatcher.dart';
+import 'src/dualscreen/bottom_state_publisher.dart';
+import 'src/dualscreen/dual_screen_controller.dart';
+import 'src/dualscreen/dual_screen_port.dart';
+import 'src/dualscreen/dual_screen_settings.dart';
 import 'src/settings/workspace_menu_settings.dart';
 import 'src/fleet/anchorage_repair_navigation.dart';
 import 'src/fleet/anchorage_repair_view.dart';
@@ -218,6 +223,8 @@ import 'src/sortie_experience/sortie_experience_card.dart';
 import 'src/sortie_experience/sortie_experience_controller.dart';
 import 'src/widgets/top_notice.dart';
 import 'src/widgets/lazy_indexed_stack.dart';
+
+export 'src/dualscreen/bottom_entrypoint.dart' show bottomMain;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -952,6 +959,46 @@ Future<void> main() async {
     timerAnchorStore: notificationTimerAnchorStore,
   );
   notificationCoordinator.start();
+  final dualScreenController = await DualScreenController.load(
+    store: const SharedPreferencesDualScreenSettingsStore(),
+    port: Platform.isAndroid
+        ? MethodChannelDualScreenPort()
+        : const NoOpDualScreenPort(),
+  );
+  final dualScreenStateTransport = BinaryMessengerTransport(
+    channelName: dualScreenStateChannelName,
+  );
+  final dualScreenCommandTransport = BinaryMessengerTransport(
+    channelName: dualScreenCommandChannelName,
+  );
+  final bottomStatePublisher = BottomStatePublisher(
+    transport: dualScreenStateTransport,
+    dualScreenController: dualScreenController,
+    gameStateController: gameStateController,
+    layoutSettingsController: layoutSettingsController,
+    safetySettingsController: safetySettingsController,
+    accountSession: accountSession,
+    senkaController: senkaController,
+    moraleRecoveryTimerController:
+        notificationCoordinator.moraleRecoveryTimerController,
+    questCatalogController: questCatalogController,
+    battleController: battleController,
+    sortieExperienceController: sortieExperienceController,
+    moraleLookupController: moraleLookupController,
+    subtitleCatalogController: shipSubtitleCatalogController,
+    audioController: audioController,
+    isPredictionConfirmed: () => battleController.isPredictionConfirmed,
+  );
+  final bottomCommandDispatcher = BottomCommandDispatcher(
+    transport: dualScreenCommandTransport,
+    audioController: audioController,
+    screenshotController: gameScreenshotController,
+    onBridgeReady: () => unawaited(bottomStatePublisher.publishFullSync()),
+    onRequestMaster: () => unawaited(bottomStatePublisher.publishMasterOnly()),
+    onSleepScreen: () => unawaited(dualScreenController.setScreenOff(true)),
+    onSetMoraleTracked: moraleLookupController.setTracked,
+    onSetMoraleThreshold: moraleLookupController.setThreshold,
+  );
   RecordBackupService? backupService;
   Object? backupStartupError;
   if (Platform.isAndroid) {
@@ -1030,6 +1077,9 @@ Future<void> main() async {
     gameFrameRefreshShortcutSettings: gameFrameRefreshShortcutSettings,
     diagnosticController: diagnosticController,
     telemetryController: telemetryController,
+    dualScreenController: dualScreenController,
+    bottomStatePublisher: bottomStatePublisher,
+    bottomCommandDispatcher: bottomCommandDispatcher,
     backupMaintenanceOverlay: backupMaintenanceOverlay,
     nativeWebViewGenerationSink: (value) {
       diagnosticNativeWebViewGeneration = value;
@@ -1354,6 +1404,9 @@ class YahagiApp extends StatelessWidget {
     this.gameRouteObserver,
     this.nativeWebViewGenerationSink,
     this.backupMaintenanceOverlay,
+    this.dualScreenController,
+    this.bottomStatePublisher,
+    this.bottomCommandDispatcher,
   });
 
   final LayoutSettingsController layoutSettingsController;
@@ -1415,6 +1468,9 @@ class YahagiApp extends StatelessWidget {
   final RouteObserver<ModalRoute<dynamic>>? gameRouteObserver;
   final void Function(int)? nativeWebViewGenerationSink;
   final ValueListenable<Widget?>? backupMaintenanceOverlay;
+  final DualScreenController? dualScreenController;
+  final BottomStatePublisher? bottomStatePublisher;
+  final BottomCommandDispatcher? bottomCommandDispatcher;
 
   @override
   Widget build(BuildContext context) {
@@ -1544,6 +1600,9 @@ class YahagiApp extends StatelessWidget {
                     showDeveloperDiagnostics: showDeveloperDiagnostics,
                     diagnosticController: diagnosticController,
                     telemetryController: telemetryController,
+                    dualScreenController: dualScreenController,
+                    bottomStatePublisher: bottomStatePublisher,
+                    bottomCommandDispatcher: bottomCommandDispatcher,
                     gameSurface: Builder(
                       builder: (context) => GameWorkspaceActive(
                         active:
@@ -1873,6 +1932,9 @@ class YahagiShell extends StatefulWidget {
     this.showDeveloperDiagnostics = false,
     this.diagnosticController,
     this.telemetryController,
+    this.dualScreenController,
+    this.bottomStatePublisher,
+    this.bottomCommandDispatcher,
   });
 
   final LayoutSettingsController layoutSettingsController;
@@ -1931,6 +1993,9 @@ class YahagiShell extends StatefulWidget {
   final bool showDeveloperDiagnostics;
   final DiagnosticController? diagnosticController;
   final TelemetryController? telemetryController;
+  final DualScreenController? dualScreenController;
+  final BottomStatePublisher? bottomStatePublisher;
+  final BottomCommandDispatcher? bottomCommandDispatcher;
 
   @override
   State<YahagiShell> createState() => _YahagiShellState();
@@ -1991,6 +2056,8 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
   bool? _headerResourceSettingsNative;
   AccountProfileIssue? _lastAccountIssue;
   int _lastSavedAccountCount = 0;
+  bool? _preDualScreenFullscreen;
+  bool _dualScreenAutoFullscreenApplied = false;
 
   AccountSession get _workspaceAccount =>
       widget.gameStateController.accountSession ?? AccountSession.shared;
@@ -2034,6 +2101,13 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
       );
     }
     _applyOrientationPolicy();
+    widget.dualScreenController?.addListener(_onDualScreenChanged);
+    _bindDualScreenShellCallbacks();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncDualScreenAutoFullscreen();
+      unawaited(widget.bottomStatePublisher?.publishFullSync());
+    });
   }
 
   @override
@@ -2062,6 +2136,8 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     WindowLayoutController.release(_windowLayoutController);
     _backgroundGameRetentionCoordinator?.dispose();
     widget.telemetryController?.dispose();
+    widget.dualScreenController?.removeListener(_onDualScreenChanged);
+    _unbindDualScreenShellCallbacks();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -2247,6 +2323,9 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
       widget.moraleLookupController?.refreshAfterQueuedCapture();
     }
     _syncKanxyRouteReadiness();
+    if (state == AppLifecycleState.resumed) {
+      unawaited(widget.bottomStatePublisher?.publishFullSync());
+    }
   }
 
   void _syncKanxyRouteReadiness() {
@@ -2354,6 +2433,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     if (index != 0) {
       widget.toolbarController.collapse();
       if (_gameFullscreen) _setGameFullscreen(false);
+      _dualScreenAutoFullscreenApplied = false;
     }
     if (_workspaceIndex != index) {
       FocusManager.instance.primaryFocus?.unfocus();
@@ -2361,6 +2441,9 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
         _workspaceIndex = index;
       });
       _syncKanxyRouteReadiness();
+      if (index == 0) {
+        _syncDualScreenAutoFullscreen();
+      }
     }
   }
 
@@ -2688,6 +2771,80 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     if (_gameFullscreen == fullscreen) return;
     setState(() => _gameFullscreen = fullscreen);
     _fitGameScreenAfterFrame();
+    widget.bottomStatePublisher?.notifySettingsChanged();
+  }
+
+  void _onDualScreenChanged() {
+    if (!mounted) return;
+    _syncDualScreenAutoFullscreen();
+  }
+
+  void _syncDualScreenAutoFullscreen() {
+    final dualScreen = widget.dualScreenController;
+    if (dualScreen == null) return;
+    final wantsAuto =
+        dualScreen.isActive &&
+        dualScreen.settings.autoFullscreenGame &&
+        _workspaceIndex == 0;
+    if (wantsAuto && !_dualScreenAutoFullscreenApplied) {
+      _preDualScreenFullscreen = _gameFullscreen;
+      _dualScreenAutoFullscreenApplied = true;
+      if (!_gameFullscreen) {
+        _setGameFullscreen(true);
+      }
+    } else if ((!dualScreen.isActive ||
+            !dualScreen.settings.autoFullscreenGame) &&
+        _dualScreenAutoFullscreenApplied) {
+      final restore = _preDualScreenFullscreen;
+      _dualScreenAutoFullscreenApplied = false;
+      _preDualScreenFullscreen = null;
+      if (restore != null && _gameFullscreen != restore) {
+        _setGameFullscreen(restore);
+      }
+    }
+  }
+
+  void _bindDualScreenShellCallbacks() {
+    final dispatcher = widget.bottomCommandDispatcher;
+    if (dispatcher == null) return;
+    dispatcher.isInGameWorkspace = () => _workspaceIndex == 0;
+    dispatcher.onReloadGameFrame = () =>
+        unawaited(_refreshGameFrameFromHeader());
+    dispatcher.onToggleFullscreen = () {
+      _setGameFullscreen(!_gameFullscreen);
+      return _gameFullscreen;
+    };
+    dispatcher.onOpenPage = _openPageFromBottomCommand;
+    widget.bottomStatePublisher?.isGameFullscreen = () => _gameFullscreen;
+  }
+
+  void _unbindDualScreenShellCallbacks() {
+    widget.bottomStatePublisher?.isGameFullscreen = null;
+    final dispatcher = widget.bottomCommandDispatcher;
+    if (dispatcher == null) return;
+    dispatcher.isInGameWorkspace = null;
+    dispatcher.onReloadGameFrame = null;
+    dispatcher.onToggleFullscreen = null;
+    dispatcher.onOpenPage = null;
+  }
+
+  bool _openPageFromBottomCommand(String page) {
+    final index = switch (page) {
+      'game' => 0,
+      'fleet' => 1,
+      'expedition' || 'expeditionCheck' => 2,
+      'repair' => 3,
+      'construction' => 4,
+      'quest' || 'quests' => 5,
+      'logbook' || 'sortie' => 6,
+      'inventory' => 7,
+      'settings' => 8,
+      'senka' => 9,
+      _ => -1,
+    };
+    if (index < 0) return false;
+    _selectWorkspace(index);
+    return true;
   }
 
   Future<void> _refreshGameFromHeader() async {
@@ -4191,6 +4348,8 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                             widget.diagnosticController,
                                         telemetryController:
                                             widget.telemetryController,
+                                        dualScreenController:
+                                            widget.dualScreenController,
                                         selectedIndex: _settingsTabIndex,
                                         onEditHeaderResources:
                                             _openHeaderResourceSettings,

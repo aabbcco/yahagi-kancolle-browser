@@ -139,6 +139,11 @@ class CompactResourceBar extends StatefulWidget {
     this.uiSize,
     this.flatStyle = false,
     this.initiallyEditing = false,
+    this.shipCountOverride,
+    this.equipmentCapacityUsedOverride,
+    this.visibleItemIds,
+    this.itemOrder,
+    this.allowEdit = true,
   });
 
   final GameState state;
@@ -169,6 +174,13 @@ class CompactResourceBar extends StatefulWidget {
 
   /// Allows the settings entry to open the same editor used by a long press.
   final bool initiallyEditing;
+
+  /// Optional overrides used when projecting partial state onto secondary displays.
+  final int? shipCountOverride;
+  final int? equipmentCapacityUsedOverride;
+  final List<String>? visibleItemIds;
+  final List<String>? itemOrder;
+  final bool allowEdit;
 
   @override
   State<CompactResourceBar> createState() => CompactResourceBarState();
@@ -343,13 +355,21 @@ class CompactResourceBarState extends State<CompactResourceBar> {
     return _buildWithClock(null);
   }
 
+  List<String> _effectiveOrder(LayoutSettingsController? controller) =>
+      controller?.headerResourceOrder ??
+      widget.itemOrder ??
+      allHeaderResourceIds;
+
+  Set<String> _effectiveVisible(LayoutSettingsController? controller) =>
+      (controller?.visibleHeaderResourceIds ??
+              widget.visibleItemIds ??
+              defaultVisibleHeaderResourceIds)
+          .toSet();
+
   List<String> _orderedDisplayIds(LayoutSettingsController? controller) {
-    final order = controller?.headerResourceOrder ?? allHeaderResourceIds;
+    final order = _effectiveOrder(controller);
     if (_editing && controller?.uiLocked != true) return order;
-    final visible =
-        (controller?.visibleHeaderResourceIds ??
-                defaultVisibleHeaderResourceIds)
-            .toSet();
+    final visible = _effectiveVisible(controller);
     return [
       for (final id in order)
         if (visible.contains(id)) id,
@@ -389,10 +409,7 @@ class CompactResourceBarState extends State<CompactResourceBar> {
     final separatorWidth = isCompact && !uiSize.isMinimal ? 5.0 : 6.0;
     final resourceScale = UiScale.of(context);
 
-    final visible =
-        (controller?.visibleHeaderResourceIds ??
-                defaultVisibleHeaderResourceIds)
-            .toSet();
+    final visible = _effectiveVisible(controller);
     final isEditing = _editing && controller?.uiLocked != true;
     final ids = _orderedDisplayIds(controller);
     final l10n =
@@ -946,15 +963,17 @@ class CompactResourceBarState extends State<CompactResourceBar> {
               headerGameRefreshId => widget.onGameRefreshTap,
               _ => null,
             },
-      onLongPress: () {
-        if (controller?.uiLocked == true) {
-          TopNotice.show(context, message: l10n.uiLockedToast);
-        } else if (widget.layout != ResourceBarLayout.grid) {
-          setState(() => _editing = true);
-        } else if (controller != null) {
-          _showCollapsedItemsPicker(controller);
-        }
-      },
+      onLongPress: !widget.allowEdit
+          ? null
+          : () {
+              if (controller?.uiLocked == true) {
+                TopNotice.show(context, message: l10n.uiLockedToast);
+              } else if (widget.layout != ResourceBarLayout.grid) {
+                setState(() => _editing = true);
+              } else if (controller != null) {
+                _showCollapsedItemsPicker(controller);
+              }
+            },
       child: Tooltip(
         message: switch (id) {
           headerSenkaId => fleetText(context, '战果'),
@@ -1144,8 +1163,9 @@ class CompactResourceBarState extends State<CompactResourceBar> {
       label: ships ? l10n.shipGirl : l10n.equipment,
       current: widget.state.hasPortData
           ? (ships
-                ? widget.state.ships.length
-                : widget.state.equipmentCapacityUsed)
+                ? (widget.shipCountOverride ?? widget.state.ships.length)
+                : (widget.equipmentCapacityUsedOverride ??
+                      widget.state.equipmentCapacityUsed))
           : null,
       maximum: ships
           ? widget.state.maxShipCount

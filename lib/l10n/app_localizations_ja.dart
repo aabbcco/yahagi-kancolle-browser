@@ -4514,4 +4514,185 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get questProgressStorageError =>
       '任務進捗データを保存できませんでした。現在のバージョンを保持しています。';
+
+  @override
+  String get dualScreenSectionTitle => 'デュアルスクリーン';
+
+  @override
+  String get dualScreenStatusTitle => 'サブ画面の状態';
+
+  @override
+  String get dualScreenModeTitle => '有効モード';
+
+  @override
+  String get dualScreenModeAuto => '自動';
+
+  @override
+  String get dualScreenModeOn => '常に有効';
+
+  @override
+  String get dualScreenModeOff => '無効';
+
+  @override
+  String get dualScreenAutoFullscreenTitle => 'ゲーム画面を自動で全画面化';
+
+  @override
+  String get dualScreenAutoFullscreenDesc =>
+      'デュアルスクリーン有効時にゲーム画面へ入ると全画面表示にします（手動切替可）。';
+
+  @override
+  String get dualScreenBottomLayoutTitle => '下画面レイアウト';
+
+  @override
+  String get dualScreenLayoutCompact => 'コンパクト1列';
+
+  @override
+  String get dualScreenLayoutWide => 'ワイド2列';
+
+  @override
+  String get dualScreenAllowExternalTitle => '外部ディスプレイを許可（デバッグ）';
+
+  @override
+  String get dualScreenAllowExternalDesc => '外部モニターを下画面として扱います。';
+
+  @override
+  String get dualScreenBrightnessSystemTitle => '下画面の輝度をシステムに合わせる';
+
+  @override
+  String get dualScreenBrightnessSystemDesc => 'オフにすると下画面の明るさを個別に調整できます。';
+
+  @override
+  String get dualScreenScreenOffTitle => '下画面を消灯';
+
+  @override
+  String get dualScreenScreenOffDesc => '下画面を消灯して更新を一時停止します。タップで復帰します。';
+
+  @override
+  String get dualScreenSleepButton => '消灯';
+
+  @override
+  String get dualScreenWakeButton => '点灯';
+
+  @override
+  String get dualScreenReasonNone => '利用可能なサブ画面が検出されません';
+
+  @override
+  String get dualScreenReasonNotPresentation => 'サブ画面に Presentation フラグがありません';
+
+  @override
+  String get dualScreenReasonNotInternal => '内蔵サブ画面ではありません（外部許可で試験可能）';
+
+  @override
+  String get dualScreenReasonNoTouch => 'サブ画面のタッチデバイスが一致しません';
+
+  @override
+  String get dualScreenReasonAspect => 'サブ画面の縦横比が 4:3 ではありません';
+
+  @override
+  String get dualScreenBattleIdle => '出撃・演習の戦闘情報はありません';
+
+  @override
+  String get dualScreenBattleFriendMain => '自軍主力';
+
+  @override
+  String get dualScreenBattleFriendEscort => '自軍随伴';
+
+  @override
+  String get dualScreenBattleEnemyMain => '敵軍主力';
+
+  @override
+  String get dualScreenBattleEnemyEscort => '敵軍随伴';
+
+  @override
+  String get dualScreenStageNavigation => '進撃中';
+
+  @override
+  String get dualScreenStageBattle => '戦闘予測';
+
+  @override
+  String get dualScreenStageResult => '戦闘結果';
+
+  @override
+  String get dualScreenAirPower => '制空';
+
+  @override
+  String get dualScreenLineOfSight => '索敵';
+
+  @override
+  String get dualScreenWaitingSync => 'メイン画面からの同期を待機しています…';
+
+  @override
+  String get dualScreenSyncError => '不正な同期データを受信したため前回の状態を保持しています。';
+
+  @override
+  String get dualScreenReloadPending => 'ゲームフレームの再読込を要求しました。上画面で確認してください。';
+
+  @override
+  String get dualScreenAudioMuted => 'ゲーム音声をミュートしました';
+
+  @override
+  String get dualScreenAudioUnmuted => 'ゲーム音声をオンにしました';
+
+  @override
+  String get dualScreenActionDone => '完了しました';
+
+  @override
+  String get dualScreenActionMute => 'ミュート切替';
+
+  @override
+  String get dualScreenActionScreenshot => 'スクリーンショット';
+
+  @override
+  String get dualScreenActionFullscreen => '上画面の全画面切替';
+
+  @override
+  String get dualScreenNeedGamePage => '撮影するには上画面をゲームタブに切り替えてください。';
+
+  @override
+  String get dualScreenAudioUnavailable => '現在音声を切り替えられません。';
+
+  @override
+  String get dualScreenCommandTimeout => 'メイン画面の応答がタイムアウトしました。';
+
+  @override
+  String get dualScreenCommandFailed => 'コマンドの実行に失敗しました。';
+
+  @override
+  String get dualScreenNavDashboard => '概要';
+
+  @override
+  String get dualScreenNavPort => '母港';
+
+  @override
+  String get dualScreenNavQuests => '任務';
+
+  @override
+  String get dualScreenNavToolbox => 'ツール';
+
+  @override
+  String get dualScreenNavRecords => '記録';
+
+  @override
+  String get dualScreenActionSleep => '下画面オフ';
+
+  @override
+  String get dualScreenActionOpenSettings => '設定を開く';
+
+  @override
+  String get dualScreenTabExperience => '経験値';
+
+  @override
+  String get dualScreenRecordsOpenSenka => '上画面で戦果を開く';
+
+  @override
+  String get dualScreenRecordsOpenLogbook => '上画面で戦歴を開く';
+
+  @override
+  String get dualScreenInventoryShips => '艦娘一覧';
+
+  @override
+  String get dualScreenInventoryEquipment => '装備一覧';
+
+  @override
+  String get dualScreenCatalogLoading => 'ローカル図鑑を読み込み中…';
 }

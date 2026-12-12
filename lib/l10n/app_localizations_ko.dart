@@ -4542,4 +4542,186 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get questProgressStorageError =>
       '임무 진행 데이터를 저장할 수 없습니다. 현재 버전을 유지합니다.';
+
+  @override
+  String get dualScreenSectionTitle => '듀얼 스크린';
+
+  @override
+  String get dualScreenStatusTitle => '보조 화면 상태';
+
+  @override
+  String get dualScreenModeTitle => '사용 모드';
+
+  @override
+  String get dualScreenModeAuto => '자동';
+
+  @override
+  String get dualScreenModeOn => '항상 켜짐';
+
+  @override
+  String get dualScreenModeOff => '끄기';
+
+  @override
+  String get dualScreenAutoFullscreenTitle => '게임 화면 자동 전체 화면';
+
+  @override
+  String get dualScreenAutoFullscreenDesc =>
+      '듀얼 스크린이 활성화된 상태에서 게임 탭 진입 시 자동으로 전체 화면으로 전환합니다.';
+
+  @override
+  String get dualScreenBottomLayoutTitle => '하단 화면 레이아웃';
+
+  @override
+  String get dualScreenLayoutCompact => '콤팩트 단일 열';
+
+  @override
+  String get dualScreenLayoutWide => '와이드 2열';
+
+  @override
+  String get dualScreenAllowExternalTitle => '외부 디스플레이 허용 (디버그)';
+
+  @override
+  String get dualScreenAllowExternalDesc => '테스트를 위해 외부 모니터를 하단 화면으로 사용합니다.';
+
+  @override
+  String get dualScreenBrightnessSystemTitle => '하단 화면 밝기 시스템 설정 따름';
+
+  @override
+  String get dualScreenBrightnessSystemDesc => '끄면 하단 화면 밝기를 개별 조절할 수 있습니다.';
+
+  @override
+  String get dualScreenScreenOffTitle => '하단 화면 끄기';
+
+  @override
+  String get dualScreenScreenOffDesc => '하단 화면을 끄고 갱신을 일시 중지합니다. 터치하면 다시 켜집니다.';
+
+  @override
+  String get dualScreenSleepButton => '화면 끄기';
+
+  @override
+  String get dualScreenWakeButton => '켜기';
+
+  @override
+  String get dualScreenReasonNone => '사용 가능한 보조 화면을 찾을 수 없습니다';
+
+  @override
+  String get dualScreenReasonNotPresentation => '보조 화면에 Presentation 플래그가 없습니다';
+
+  @override
+  String get dualScreenReasonNotInternal =>
+      '내장 보조 화면이 아닙니다 (아래 디버그 옵션으로 허용 가능)';
+
+  @override
+  String get dualScreenReasonNoTouch => '일치하는 터치 입력 장치를 찾을 수 없습니다';
+
+  @override
+  String get dualScreenReasonAspect => '보조 화면 비율이 4:3 규격이 아닙니다';
+
+  @override
+  String get dualScreenBattleIdle => '진행 중인 출격 또는 연습 전투가 없습니다';
+
+  @override
+  String get dualScreenBattleFriendMain => '아군 주력';
+
+  @override
+  String get dualScreenBattleFriendEscort => '아군 호위';
+
+  @override
+  String get dualScreenBattleEnemyMain => '적군 주력';
+
+  @override
+  String get dualScreenBattleEnemyEscort => '적군 호위';
+
+  @override
+  String get dualScreenStageNavigation => '진격 중';
+
+  @override
+  String get dualScreenStageBattle => '전투 예측';
+
+  @override
+  String get dualScreenStageResult => '전투 결과';
+
+  @override
+  String get dualScreenAirPower => '제공';
+
+  @override
+  String get dualScreenLineOfSight => '색적';
+
+  @override
+  String get dualScreenWaitingSync => '상단 화면의 게임 데이터 동기화를 기다리는 중…';
+
+  @override
+  String get dualScreenSyncError => '잘못된 동기화 패킷을 무시하고 이전 상태를 유지합니다.';
+
+  @override
+  String get dualScreenReloadPending => '게임 프레임 새로고침을 요청했습니다. 상단 화면에서 확인하세요.';
+
+  @override
+  String get dualScreenAudioMuted => '게임 오디오를 음소거했습니다';
+
+  @override
+  String get dualScreenAudioUnmuted => '게임 오디오 음소거를 해제했습니다';
+
+  @override
+  String get dualScreenActionDone => '완료되었습니다';
+
+  @override
+  String get dualScreenActionMute => '음소거 전환';
+
+  @override
+  String get dualScreenActionScreenshot => '스크린샷';
+
+  @override
+  String get dualScreenActionFullscreen => '상단 전체 화면 전환';
+
+  @override
+  String get dualScreenNeedGamePage => '스크린샷을 찍으려면 상단 화면을 게임 탭으로 전환하세요.';
+
+  @override
+  String get dualScreenAudioUnavailable => '현재 오디오를 전환할 수 없습니다.';
+
+  @override
+  String get dualScreenCommandTimeout => '상단 화면 응답 시간이 초과되었습니다.';
+
+  @override
+  String get dualScreenCommandFailed => '명령 실행에 실패했습니다.';
+
+  @override
+  String get dualScreenNavDashboard => '요약';
+
+  @override
+  String get dualScreenNavPort => '모항';
+
+  @override
+  String get dualScreenNavQuests => '임무';
+
+  @override
+  String get dualScreenNavToolbox => '도구';
+
+  @override
+  String get dualScreenNavRecords => '기록';
+
+  @override
+  String get dualScreenActionSleep => '하단 끄기';
+
+  @override
+  String get dualScreenActionOpenSettings => '설정 열기';
+
+  @override
+  String get dualScreenTabExperience => '경험치';
+
+  @override
+  String get dualScreenRecordsOpenSenka => '상단에서 전과 열기';
+
+  @override
+  String get dualScreenRecordsOpenLogbook => '상단에서 전적 열기';
+
+  @override
+  String get dualScreenInventoryShips => '보유 함선';
+
+  @override
+  String get dualScreenInventoryEquipment => '보유 장비';
+
+  @override
+  String get dualScreenCatalogLoading => '로컬 도감 불러오는 중…';
 }

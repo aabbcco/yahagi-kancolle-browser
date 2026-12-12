@@ -4673,4 +4673,195 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get questProgressStorageError =>
       'Quest progress data could not be saved. The current version has been kept.';
+
+  @override
+  String get dualScreenSectionTitle => 'Dual Screen';
+
+  @override
+  String get dualScreenStatusTitle => 'Secondary display status';
+
+  @override
+  String get dualScreenModeTitle => 'Mode';
+
+  @override
+  String get dualScreenModeAuto => 'Auto';
+
+  @override
+  String get dualScreenModeOn => 'Always on';
+
+  @override
+  String get dualScreenModeOff => 'Off';
+
+  @override
+  String get dualScreenAutoFullscreenTitle => 'Auto-fullscreen game page';
+
+  @override
+  String get dualScreenAutoFullscreenDesc =>
+      'Enter fullscreen automatically on the game page when dual screen is active.';
+
+  @override
+  String get dualScreenBottomLayoutTitle => 'Bottom layout';
+
+  @override
+  String get dualScreenLayoutCompact => 'Compact single column';
+
+  @override
+  String get dualScreenLayoutWide => 'Wide two-column';
+
+  @override
+  String get dualScreenAllowExternalTitle => 'Allow external displays (debug)';
+
+  @override
+  String get dualScreenAllowExternalDesc =>
+      'Treat external monitors as a secondary display for testing.';
+
+  @override
+  String get dualScreenBrightnessSystemTitle => 'Follow system brightness';
+
+  @override
+  String get dualScreenBrightnessSystemDesc =>
+      'Turn off to adjust bottom display brightness independently.';
+
+  @override
+  String get dualScreenScreenOffTitle => 'Turn off bottom display';
+
+  @override
+  String get dualScreenScreenOffDesc =>
+      'Dim the bottom screen to black and pause updates. Tap to wake.';
+
+  @override
+  String get dualScreenSleepButton => 'Sleep';
+
+  @override
+  String get dualScreenWakeButton => 'Wake';
+
+  @override
+  String get dualScreenReasonNone => 'No secondary display detected';
+
+  @override
+  String get dualScreenReasonNotPresentation =>
+      'Display lacks Presentation flag';
+
+  @override
+  String get dualScreenReasonNotInternal =>
+      'Not an internal display (enable debug external option below)';
+
+  @override
+  String get dualScreenReasonNoTouch => 'No matching touch digitizer found';
+
+  @override
+  String get dualScreenReasonAspect => 'Display aspect ratio is not 4:3';
+
+  @override
+  String get dualScreenBattleIdle => 'No active sortie or practice battle';
+
+  @override
+  String get dualScreenBattleFriendMain => 'Friendly Main';
+
+  @override
+  String get dualScreenBattleFriendEscort => 'Friendly Escort';
+
+  @override
+  String get dualScreenBattleEnemyMain => 'Enemy Main';
+
+  @override
+  String get dualScreenBattleEnemyEscort => 'Enemy Escort';
+
+  @override
+  String get dualScreenStageNavigation => 'Sortieing';
+
+  @override
+  String get dualScreenStageBattle => 'Prediction';
+
+  @override
+  String get dualScreenStageResult => 'Result';
+
+  @override
+  String get dualScreenAirPower => 'Air';
+
+  @override
+  String get dualScreenLineOfSight => 'LoS';
+
+  @override
+  String get dualScreenWaitingSync =>
+      'Waiting for game state sync from upper screen…';
+
+  @override
+  String get dualScreenSyncError =>
+      'Ignored malformed sync packet; keeping previous valid state.';
+
+  @override
+  String get dualScreenReloadPending =>
+      'Frame refresh requested. Confirm on the upper screen.';
+
+  @override
+  String get dualScreenAudioMuted => 'Game audio muted';
+
+  @override
+  String get dualScreenAudioUnmuted => 'Game audio unmuted';
+
+  @override
+  String get dualScreenActionDone => 'Action completed';
+
+  @override
+  String get dualScreenActionMute => 'Toggle mute';
+
+  @override
+  String get dualScreenActionScreenshot => 'Screenshot';
+
+  @override
+  String get dualScreenActionFullscreen => 'Toggle upper fullscreen';
+
+  @override
+  String get dualScreenNeedGamePage =>
+      'Switch upper screen to the game page before taking a screenshot.';
+
+  @override
+  String get dualScreenAudioUnavailable =>
+      'Audio toggle is currently unavailable.';
+
+  @override
+  String get dualScreenCommandTimeout => 'Timed out waiting for upper screen.';
+
+  @override
+  String get dualScreenCommandFailed => 'Command failed.';
+
+  @override
+  String get dualScreenNavDashboard => 'Board';
+
+  @override
+  String get dualScreenNavPort => 'Port';
+
+  @override
+  String get dualScreenNavQuests => 'Quests';
+
+  @override
+  String get dualScreenNavToolbox => 'Tools';
+
+  @override
+  String get dualScreenNavRecords => 'Records';
+
+  @override
+  String get dualScreenActionSleep => 'Sleep screen';
+
+  @override
+  String get dualScreenActionOpenSettings => 'Open settings';
+
+  @override
+  String get dualScreenTabExperience => 'EXP';
+
+  @override
+  String get dualScreenRecordsOpenSenka => 'Open Senka on upper';
+
+  @override
+  String get dualScreenRecordsOpenLogbook => 'Open Logbook on upper';
+
+  @override
+  String get dualScreenInventoryShips => 'Ships';
+
+  @override
+  String get dualScreenInventoryEquipment => 'Equipment';
+
+  @override
+  String get dualScreenCatalogLoading => 'Loading bundled catalog…';
 }

@@ -22,7 +22,7 @@ import '../logbook/logbook_event_recorder.dart';
 import '../fleet/global_game_timer.dart';
 import '../fleet/timer_mechanics_service.dart';
 
-final class GameStateController extends ChangeNotifier
+base class GameStateController extends ChangeNotifier
     implements GameApiEventConsumer, GameApiContinuityGuard {
   GameStateController({
     GameState? initialState,

@@ -25,7 +25,9 @@ import 'ship_speed_visual.dart';
 import 'ship_status_style.dart';
 import 'ship_status_visuals.dart';
 import 'status_density.dart';
+import '../account/account_session.dart';
 import '../expedition/expedition_check_page.dart';
+import '../expedition/expedition_selection_store.dart';
 import '../expedition/expedition_strings.dart';
 import '../development/development_repository.dart';
 import '../development/development_workbench_state_store.dart';
@@ -75,6 +77,8 @@ class FleetInformationCenter extends StatefulWidget {
     this.moraleRecoveryTimerController,
     this.moraleMetricMode = FleetMoraleMetricMode.minimumCondition,
     this.onToggleMoraleMetricMode,
+    this.expeditionSelectionStore,
+    this.accountSession,
   });
 
   final GameStateController controller;
@@ -100,6 +104,8 @@ class FleetInformationCenter extends StatefulWidget {
   final MoraleRecoveryTimerController? moraleRecoveryTimerController;
   final FleetMoraleMetricMode moraleMetricMode;
   final VoidCallback? onToggleMoraleMetricMode;
+  final ExpeditionSelectionStore? expeditionSelectionStore;
+  final AccountSession? accountSession;
 
   @override
   State<FleetInformationCenter> createState() => _FleetInformationCenterState();
@@ -194,6 +200,8 @@ class _FleetInformationCenterState extends State<FleetInformationCenter> {
                               widget.onFleetSelected?.call(fleetId);
                             },
                             onBack: () {},
+                            selectionStore: widget.expeditionSelectionStore,
+                            accountSession: widget.accountSession,
                           ),
                         ],
                       ),

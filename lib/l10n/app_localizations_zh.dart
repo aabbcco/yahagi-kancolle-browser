@@ -4454,6 +4454,186 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get questProgressStorageError => '无法保存任务进度资料，已保留现有版本。';
+
+  @override
+  String get dualScreenSectionTitle => '双屏协同';
+
+  @override
+  String get dualScreenStatusTitle => '副屏状态';
+
+  @override
+  String get dualScreenModeTitle => '启用模式';
+
+  @override
+  String get dualScreenModeAuto => '自动';
+
+  @override
+  String get dualScreenModeOn => '始终开启';
+
+  @override
+  String get dualScreenModeOff => '关闭';
+
+  @override
+  String get dualScreenAutoFullscreenTitle => '游戏页自动全屏';
+
+  @override
+  String get dualScreenAutoFullscreenDesc => '双屏激活且进入游戏页时自动全屏，仍可手动切换。';
+
+  @override
+  String get dualScreenBottomLayoutTitle => '下屏布局';
+
+  @override
+  String get dualScreenLayoutCompact => '紧凑单栏';
+
+  @override
+  String get dualScreenLayoutWide => '宽屏双栏';
+
+  @override
+  String get dualScreenAllowExternalTitle => '允许外接显示器（调试）';
+
+  @override
+  String get dualScreenAllowExternalDesc => '允许将外接显示器视为下屏使用。';
+
+  @override
+  String get dualScreenBrightnessSystemTitle => '下屏亮度跟随系统';
+
+  @override
+  String get dualScreenBrightnessSystemDesc => '关闭后可单独调节下屏窗口亮度。';
+
+  @override
+  String get dualScreenScreenOffTitle => '下屏息屏';
+
+  @override
+  String get dualScreenScreenOffDesc => '熄灭下屏并暂停副屏刷新，轻触下屏即可唤醒。';
+
+  @override
+  String get dualScreenSleepButton => '息屏';
+
+  @override
+  String get dualScreenWakeButton => '唤醒';
+
+  @override
+  String get dualScreenReasonNone => '未检测到可用副屏';
+
+  @override
+  String get dualScreenReasonNotPresentation => '副屏未标记为展示屏';
+
+  @override
+  String get dualScreenReasonNotInternal => '非内置副屏（可在下方开启调试允许外接）';
+
+  @override
+  String get dualScreenReasonNoTouch => '未匹配到副屏触摸输入设备';
+
+  @override
+  String get dualScreenReasonAspect => '副屏宽高比不符合 4:3 规范';
+
+  @override
+  String get dualScreenBattleIdle => '当前无出击或演习战况';
+
+  @override
+  String get dualScreenBattleFriendMain => '我方主力';
+
+  @override
+  String get dualScreenBattleFriendEscort => '我方随伴';
+
+  @override
+  String get dualScreenBattleEnemyMain => '敌方主力';
+
+  @override
+  String get dualScreenBattleEnemyEscort => '敌方护卫';
+
+  @override
+  String get dualScreenStageNavigation => '进击中';
+
+  @override
+  String get dualScreenStageBattle => '战斗预测';
+
+  @override
+  String get dualScreenStageResult => '战斗结算';
+
+  @override
+  String get dualScreenAirPower => '制空';
+
+  @override
+  String get dualScreenLineOfSight => '索敌';
+
+  @override
+  String get dualScreenWaitingSync => '正在等待主屏游戏数据同步…';
+
+  @override
+  String get dualScreenSyncError => '收到异常同步包，已保留上一次有效状态。';
+
+  @override
+  String get dualScreenReloadPending => '已请求刷新游戏帧，请在上屏确认。';
+
+  @override
+  String get dualScreenAudioMuted => '已静音游戏声音';
+
+  @override
+  String get dualScreenAudioUnmuted => '已开启游戏声音';
+
+  @override
+  String get dualScreenActionDone => '操作完成';
+
+  @override
+  String get dualScreenActionMute => '静音开关';
+
+  @override
+  String get dualScreenActionScreenshot => '游戏截图';
+
+  @override
+  String get dualScreenActionFullscreen => '上屏全屏开关';
+
+  @override
+  String get dualScreenNeedGamePage => '请先将上屏切回游戏页再截图。';
+
+  @override
+  String get dualScreenAudioUnavailable => '当前不可切换游戏声音。';
+
+  @override
+  String get dualScreenCommandTimeout => '等待主屏响应超时。';
+
+  @override
+  String get dualScreenCommandFailed => '指令执行失败。';
+
+  @override
+  String get dualScreenNavDashboard => '总览';
+
+  @override
+  String get dualScreenNavPort => '母港';
+
+  @override
+  String get dualScreenNavQuests => '任务';
+
+  @override
+  String get dualScreenNavToolbox => '工具';
+
+  @override
+  String get dualScreenNavRecords => '记录';
+
+  @override
+  String get dualScreenActionSleep => '副屏熄屏';
+
+  @override
+  String get dualScreenActionOpenSettings => '打开主屏设置';
+
+  @override
+  String get dualScreenTabExperience => '经验';
+
+  @override
+  String get dualScreenRecordsOpenSenka => '在上屏打开战果';
+
+  @override
+  String get dualScreenRecordsOpenLogbook => '在上屏打开战历';
+
+  @override
+  String get dualScreenInventoryShips => '保有舰娘';
+
+  @override
+  String get dualScreenInventoryEquipment => '保有装备';
+
+  @override
+  String get dualScreenCatalogLoading => '正在加载本地图鉴…';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -8909,4 +9089,184 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get questProgressStorageError => '無法儲存任務進度資料，已保留現有版本。';
+
+  @override
+  String get dualScreenSectionTitle => '雙螢幕協同';
+
+  @override
+  String get dualScreenStatusTitle => '副螢幕狀態';
+
+  @override
+  String get dualScreenModeTitle => '啟用模式';
+
+  @override
+  String get dualScreenModeAuto => '自動';
+
+  @override
+  String get dualScreenModeOn => '始終開啟';
+
+  @override
+  String get dualScreenModeOff => '關閉';
+
+  @override
+  String get dualScreenAutoFullscreenTitle => '遊戲頁自動全螢幕';
+
+  @override
+  String get dualScreenAutoFullscreenDesc => '雙螢幕啟用且進入遊戲頁時自動全螢幕，仍可手動切換。';
+
+  @override
+  String get dualScreenBottomLayoutTitle => '下螢幕版面';
+
+  @override
+  String get dualScreenLayoutCompact => '緊湊單欄';
+
+  @override
+  String get dualScreenLayoutWide => '寬螢幕雙欄';
+
+  @override
+  String get dualScreenAllowExternalTitle => '允許外接顯示器（除錯）';
+
+  @override
+  String get dualScreenAllowExternalDesc => '允許將外接顯示器視為下螢幕使用。';
+
+  @override
+  String get dualScreenBrightnessSystemTitle => '下螢幕亮度跟隨系統';
+
+  @override
+  String get dualScreenBrightnessSystemDesc => '關閉後可單獨調整下螢幕視窗亮度。';
+
+  @override
+  String get dualScreenScreenOffTitle => '下螢幕關閉背光';
+
+  @override
+  String get dualScreenScreenOffDesc => '熄滅下螢幕並暫停副螢幕更新，輕觸下螢幕即可喚醒。';
+
+  @override
+  String get dualScreenSleepButton => '休眠';
+
+  @override
+  String get dualScreenWakeButton => '喚醒';
+
+  @override
+  String get dualScreenReasonNone => '未偵測到可用副螢幕';
+
+  @override
+  String get dualScreenReasonNotPresentation => '副螢幕未標記為展示螢幕';
+
+  @override
+  String get dualScreenReasonNotInternal => '非內建副螢幕（可在下方開啟除錯允許外接）';
+
+  @override
+  String get dualScreenReasonNoTouch => '未匹配到副螢幕觸控輸入裝置';
+
+  @override
+  String get dualScreenReasonAspect => '副螢幕長寬比不符合 4:3 規範';
+
+  @override
+  String get dualScreenBattleIdle => '目前無出擊或演習戰況';
+
+  @override
+  String get dualScreenBattleFriendMain => '我方主力';
+
+  @override
+  String get dualScreenBattleFriendEscort => '我方隨伴';
+
+  @override
+  String get dualScreenBattleEnemyMain => '敵方主力';
+
+  @override
+  String get dualScreenBattleEnemyEscort => '敵方護衛';
+
+  @override
+  String get dualScreenStageNavigation => '進擊中';
+
+  @override
+  String get dualScreenStageBattle => '戰鬥預測';
+
+  @override
+  String get dualScreenStageResult => '戰鬥結算';
+
+  @override
+  String get dualScreenAirPower => '制空';
+
+  @override
+  String get dualScreenLineOfSight => '索敵';
+
+  @override
+  String get dualScreenWaitingSync => '正在等待主螢幕遊戲資料同步…';
+
+  @override
+  String get dualScreenSyncError => '收到異常同步封包，已保留上一次有效狀態。';
+
+  @override
+  String get dualScreenReloadPending => '已請求重新整理遊戲框架，請於上螢幕確認。';
+
+  @override
+  String get dualScreenAudioMuted => '已靜音遊戲聲音';
+
+  @override
+  String get dualScreenAudioUnmuted => '已開啟遊戲聲音';
+
+  @override
+  String get dualScreenActionDone => '操作完成';
+
+  @override
+  String get dualScreenActionMute => '靜音切換';
+
+  @override
+  String get dualScreenActionScreenshot => '遊戲截圖';
+
+  @override
+  String get dualScreenActionFullscreen => '上螢幕全螢幕切換';
+
+  @override
+  String get dualScreenNeedGamePage => '請先將上螢幕切回遊戲頁再截圖。';
+
+  @override
+  String get dualScreenAudioUnavailable => '目前無法切換遊戲聲音。';
+
+  @override
+  String get dualScreenCommandTimeout => '等待主螢幕回應逾時。';
+
+  @override
+  String get dualScreenCommandFailed => '指令執行失敗。';
+
+  @override
+  String get dualScreenNavDashboard => '總覽';
+
+  @override
+  String get dualScreenNavPort => '母港';
+
+  @override
+  String get dualScreenNavQuests => '任務';
+
+  @override
+  String get dualScreenNavToolbox => '工具';
+
+  @override
+  String get dualScreenNavRecords => '記錄';
+
+  @override
+  String get dualScreenActionSleep => '副螢幕休眠';
+
+  @override
+  String get dualScreenActionOpenSettings => '開啟主螢幕設定';
+
+  @override
+  String get dualScreenTabExperience => '經驗';
+
+  @override
+  String get dualScreenRecordsOpenSenka => '於上螢幕開啟戰果';
+
+  @override
+  String get dualScreenRecordsOpenLogbook => '於上螢幕開啟戰歷';
+
+  @override
+  String get dualScreenInventoryShips => '保有艦娘';
+
+  @override
+  String get dualScreenInventoryEquipment => '保有裝備';
+
+  @override
+  String get dualScreenCatalogLoading => '正在載入本地圖鑑…';
 }

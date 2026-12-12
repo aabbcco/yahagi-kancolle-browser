@@ -8323,6 +8323,366 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'无法保存任务进度资料，已保留现有版本。'**
   String get questProgressStorageError;
+
+  /// No description provided for @dualScreenSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'双屏协同'**
+  String get dualScreenSectionTitle;
+
+  /// No description provided for @dualScreenStatusTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'副屏状态'**
+  String get dualScreenStatusTitle;
+
+  /// No description provided for @dualScreenModeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用模式'**
+  String get dualScreenModeTitle;
+
+  /// No description provided for @dualScreenModeAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get dualScreenModeAuto;
+
+  /// No description provided for @dualScreenModeOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'始终开启'**
+  String get dualScreenModeOn;
+
+  /// No description provided for @dualScreenModeOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get dualScreenModeOff;
+
+  /// No description provided for @dualScreenAutoFullscreenTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏页自动全屏'**
+  String get dualScreenAutoFullscreenTitle;
+
+  /// No description provided for @dualScreenAutoFullscreenDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'双屏激活且进入游戏页时自动全屏，仍可手动切换。'**
+  String get dualScreenAutoFullscreenDesc;
+
+  /// No description provided for @dualScreenBottomLayoutTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'下屏布局'**
+  String get dualScreenBottomLayoutTitle;
+
+  /// No description provided for @dualScreenLayoutCompact.
+  ///
+  /// In zh, this message translates to:
+  /// **'紧凑单栏'**
+  String get dualScreenLayoutCompact;
+
+  /// No description provided for @dualScreenLayoutWide.
+  ///
+  /// In zh, this message translates to:
+  /// **'宽屏双栏'**
+  String get dualScreenLayoutWide;
+
+  /// No description provided for @dualScreenAllowExternalTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许外接显示器（调试）'**
+  String get dualScreenAllowExternalTitle;
+
+  /// No description provided for @dualScreenAllowExternalDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许将外接显示器视为下屏使用。'**
+  String get dualScreenAllowExternalDesc;
+
+  /// No description provided for @dualScreenBrightnessSystemTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'下屏亮度跟随系统'**
+  String get dualScreenBrightnessSystemTitle;
+
+  /// No description provided for @dualScreenBrightnessSystemDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭后可单独调节下屏窗口亮度。'**
+  String get dualScreenBrightnessSystemDesc;
+
+  /// No description provided for @dualScreenScreenOffTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'下屏息屏'**
+  String get dualScreenScreenOffTitle;
+
+  /// No description provided for @dualScreenScreenOffDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'熄灭下屏并暂停副屏刷新，轻触下屏即可唤醒。'**
+  String get dualScreenScreenOffDesc;
+
+  /// No description provided for @dualScreenSleepButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'息屏'**
+  String get dualScreenSleepButton;
+
+  /// No description provided for @dualScreenWakeButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'唤醒'**
+  String get dualScreenWakeButton;
+
+  /// No description provided for @dualScreenReasonNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到可用副屏'**
+  String get dualScreenReasonNone;
+
+  /// No description provided for @dualScreenReasonNotPresentation.
+  ///
+  /// In zh, this message translates to:
+  /// **'副屏未标记为展示屏'**
+  String get dualScreenReasonNotPresentation;
+
+  /// No description provided for @dualScreenReasonNotInternal.
+  ///
+  /// In zh, this message translates to:
+  /// **'非内置副屏（可在下方开启调试允许外接）'**
+  String get dualScreenReasonNotInternal;
+
+  /// No description provided for @dualScreenReasonNoTouch.
+  ///
+  /// In zh, this message translates to:
+  /// **'未匹配到副屏触摸输入设备'**
+  String get dualScreenReasonNoTouch;
+
+  /// No description provided for @dualScreenReasonAspect.
+  ///
+  /// In zh, this message translates to:
+  /// **'副屏宽高比不符合 4:3 规范'**
+  String get dualScreenReasonAspect;
+
+  /// No description provided for @dualScreenBattleIdle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前无出击或演习战况'**
+  String get dualScreenBattleIdle;
+
+  /// No description provided for @dualScreenBattleFriendMain.
+  ///
+  /// In zh, this message translates to:
+  /// **'我方主力'**
+  String get dualScreenBattleFriendMain;
+
+  /// No description provided for @dualScreenBattleFriendEscort.
+  ///
+  /// In zh, this message translates to:
+  /// **'我方随伴'**
+  String get dualScreenBattleFriendEscort;
+
+  /// No description provided for @dualScreenBattleEnemyMain.
+  ///
+  /// In zh, this message translates to:
+  /// **'敌方主力'**
+  String get dualScreenBattleEnemyMain;
+
+  /// No description provided for @dualScreenBattleEnemyEscort.
+  ///
+  /// In zh, this message translates to:
+  /// **'敌方护卫'**
+  String get dualScreenBattleEnemyEscort;
+
+  /// No description provided for @dualScreenStageNavigation.
+  ///
+  /// In zh, this message translates to:
+  /// **'进击中'**
+  String get dualScreenStageNavigation;
+
+  /// No description provided for @dualScreenStageBattle.
+  ///
+  /// In zh, this message translates to:
+  /// **'战斗预测'**
+  String get dualScreenStageBattle;
+
+  /// No description provided for @dualScreenStageResult.
+  ///
+  /// In zh, this message translates to:
+  /// **'战斗结算'**
+  String get dualScreenStageResult;
+
+  /// No description provided for @dualScreenAirPower.
+  ///
+  /// In zh, this message translates to:
+  /// **'制空'**
+  String get dualScreenAirPower;
+
+  /// No description provided for @dualScreenLineOfSight.
+  ///
+  /// In zh, this message translates to:
+  /// **'索敌'**
+  String get dualScreenLineOfSight;
+
+  /// No description provided for @dualScreenWaitingSync.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在等待主屏游戏数据同步…'**
+  String get dualScreenWaitingSync;
+
+  /// No description provided for @dualScreenSyncError.
+  ///
+  /// In zh, this message translates to:
+  /// **'收到异常同步包，已保留上一次有效状态。'**
+  String get dualScreenSyncError;
+
+  /// No description provided for @dualScreenReloadPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'已请求刷新游戏帧，请在上屏确认。'**
+  String get dualScreenReloadPending;
+
+  /// No description provided for @dualScreenAudioMuted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已静音游戏声音'**
+  String get dualScreenAudioMuted;
+
+  /// No description provided for @dualScreenAudioUnmuted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开启游戏声音'**
+  String get dualScreenAudioUnmuted;
+
+  /// No description provided for @dualScreenActionDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作完成'**
+  String get dualScreenActionDone;
+
+  /// No description provided for @dualScreenActionMute.
+  ///
+  /// In zh, this message translates to:
+  /// **'静音开关'**
+  String get dualScreenActionMute;
+
+  /// No description provided for @dualScreenActionScreenshot.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏截图'**
+  String get dualScreenActionScreenshot;
+
+  /// No description provided for @dualScreenActionFullscreen.
+  ///
+  /// In zh, this message translates to:
+  /// **'上屏全屏开关'**
+  String get dualScreenActionFullscreen;
+
+  /// No description provided for @dualScreenNeedGamePage.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先将上屏切回游戏页再截图。'**
+  String get dualScreenNeedGamePage;
+
+  /// No description provided for @dualScreenAudioUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前不可切换游戏声音。'**
+  String get dualScreenAudioUnavailable;
+
+  /// No description provided for @dualScreenCommandTimeout.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待主屏响应超时。'**
+  String get dualScreenCommandTimeout;
+
+  /// No description provided for @dualScreenCommandFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'指令执行失败。'**
+  String get dualScreenCommandFailed;
+
+  /// No description provided for @dualScreenNavDashboard.
+  ///
+  /// In zh, this message translates to:
+  /// **'总览'**
+  String get dualScreenNavDashboard;
+
+  /// No description provided for @dualScreenNavPort.
+  ///
+  /// In zh, this message translates to:
+  /// **'母港'**
+  String get dualScreenNavPort;
+
+  /// No description provided for @dualScreenNavQuests.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务'**
+  String get dualScreenNavQuests;
+
+  /// No description provided for @dualScreenNavToolbox.
+  ///
+  /// In zh, this message translates to:
+  /// **'工具'**
+  String get dualScreenNavToolbox;
+
+  /// No description provided for @dualScreenNavRecords.
+  ///
+  /// In zh, this message translates to:
+  /// **'记录'**
+  String get dualScreenNavRecords;
+
+  /// No description provided for @dualScreenActionSleep.
+  ///
+  /// In zh, this message translates to:
+  /// **'副屏熄屏'**
+  String get dualScreenActionSleep;
+
+  /// No description provided for @dualScreenActionOpenSettings.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开主屏设置'**
+  String get dualScreenActionOpenSettings;
+
+  /// No description provided for @dualScreenTabExperience.
+  ///
+  /// In zh, this message translates to:
+  /// **'经验'**
+  String get dualScreenTabExperience;
+
+  /// No description provided for @dualScreenRecordsOpenSenka.
+  ///
+  /// In zh, this message translates to:
+  /// **'在上屏打开战果'**
+  String get dualScreenRecordsOpenSenka;
+
+  /// No description provided for @dualScreenRecordsOpenLogbook.
+  ///
+  /// In zh, this message translates to:
+  /// **'在上屏打开战历'**
+  String get dualScreenRecordsOpenLogbook;
+
+  /// No description provided for @dualScreenInventoryShips.
+  ///
+  /// In zh, this message translates to:
+  /// **'保有舰娘'**
+  String get dualScreenInventoryShips;
+
+  /// No description provided for @dualScreenInventoryEquipment.
+  ///
+  /// In zh, this message translates to:
+  /// **'保有装备'**
+  String get dualScreenInventoryEquipment;
+
+  /// No description provided for @dualScreenCatalogLoading.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在加载本地图鉴…'**
+  String get dualScreenCatalogLoading;
 }
 
 class _AppLocalizationsDelegate

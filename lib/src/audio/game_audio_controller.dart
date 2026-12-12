@@ -90,6 +90,11 @@ final class GameAudioController extends ChangeNotifier {
     if (generation == _portGeneration) _notify();
   }
 
+  Future<void> setMuted(bool muted) async {
+    if (isMuted == muted) return;
+    await toggleMuted();
+  }
+
   Future<void> toggleMuted() async {
     final port = _port;
     if (_disposed || port == null || !canToggle) {

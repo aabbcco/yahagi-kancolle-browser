@@ -429,6 +429,12 @@ void main() {
       'summaryWarnings',
       // The original dark theme uses the same spelling in both Chinese scripts.
       'themeClassicDark',
+      // Standard game/action terminology shared by both Chinese scripts.
+      'dualScreenActionDone',
+      'dualScreenAirPower',
+      'dualScreenBattleFriendMain',
+      'dualScreenNavPort',
+      'dualScreenNavToolbox',
     };
     const reviewedJa = <String>{
       // Transport results use the same S/A rank notation in Japanese.
@@ -526,6 +532,9 @@ void main() {
       'summaryRepairBusy',
       'summaryConstruction',
       'summaryWarnings',
+      // 制空 and 母港 are shared game terminology in Japanese as well.
+      'dualScreenAirPower',
+      'dualScreenNavPort',
     };
 
     Set<String> identical(String locale) {

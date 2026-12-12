@@ -116,6 +116,8 @@ import app.yahagi.kancollebrowser.notification.AppNotificationManager
 import app.yahagi.kancollebrowser.notification.NotificationProgressService
 import app.yahagi.kancollebrowser.notification.NotificationRecoveryReceiver
 import app.yahagi.kancollebrowser.display.DisplayCornerChannel
+import app.yahagi.kancollebrowser.dualscreen.DualScreenChannel
+import app.yahagi.kancollebrowser.dualscreen.DualScreenCoordinator
 import app.yahagi.kancollebrowser.navigation.AppNavigationChannel
 import app.yahagi.kancollebrowser.mods.GameModManager
 import app.yahagi.kancollebrowser.subtitles.ShipSubtitleBridge
@@ -133,6 +135,8 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExportDirectoryHost {
     private var pendingNotificationPermissionResult: MethodChannel.Result? = null
+    private var dualScreenCoordinator: DualScreenCoordinator? = null
+    private var dualScreenChannel: DualScreenChannel? = null
     @Suppress("DEPRECATION")
     override fun getFlutterShellArgs(): FlutterShellArgs {
         val shellArgs = super.getFlutterShellArgs()
@@ -184,6 +188,7 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         }
         applyPreferredUiRefreshRate()
         NotificationRecoveryReceiver.restoreInBackground(this)
+        dualScreenCoordinator?.onResume()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -206,6 +211,7 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         }
         pendingGameSurfaceRecoveryActions.forEach(gameSurfaceRecoveryHandler::removeCallbacks)
         pendingGameSurfaceRecoveryActions.clear()
+        dualScreenCoordinator?.onPause()
         super.onPause()
     }
 
@@ -483,6 +489,20 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                 DisplayCornerChannel { window.decorView.rootWindowInsets },
             )
         }
+
+        dualScreenChannel?.dispose()
+        dualScreenChannel = null
+        val coordinator = dualScreenCoordinator ?: DualScreenCoordinator(
+            activity = this,
+            onStatusChanged = { snapshot ->
+                dualScreenChannel?.emitDisplayChanged(snapshot)
+            },
+        ).also { dualScreenCoordinator = it }
+        coordinator.bindPrimaryEngine(flutterEngine.dartExecutor.binaryMessenger)
+        dualScreenChannel = DualScreenChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            coordinator,
+        )
 
         recordBackupHandler?.dispose()
         recordBackupHandler = RecordBackupHandler(this, launch = { intent, requestCode ->
@@ -1081,6 +1101,9 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         appNavigationChannel = null
         displayCornerChannel?.setMethodCallHandler(null)
         displayCornerChannel = null
+        dualScreenChannel?.dispose()
+        dualScreenChannel = null
+        dualScreenCoordinator?.unbindPrimaryEngine()
         gameFullscreenChannel?.dispose()
         gameFullscreenChannel = null
         disposeCompositionImageHandler()
@@ -1140,6 +1163,10 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         )
         activeScreenshotResult = null
         activeScreenshotOutput = null
+        dualScreenChannel?.dispose()
+        dualScreenChannel = null
+        dualScreenCoordinator?.onDestroyBeforeSuper()
+        dualScreenCoordinator = null
         super.onDestroy()
     }
 
@@ -1158,6 +1185,9 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         appNavigationChannel = null
         displayCornerChannel?.setMethodCallHandler(null)
         displayCornerChannel = null
+        dualScreenChannel?.dispose()
+        dualScreenChannel = null
+        dualScreenCoordinator?.unbindPrimaryEngine()
         gameFullscreenChannel?.dispose()
         gameFullscreenChannel = null
         gameMouseWheelChannel?.dispose()
