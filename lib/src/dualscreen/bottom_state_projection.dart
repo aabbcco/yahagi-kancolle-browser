@@ -1,18 +1,16 @@
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
-import 'dart:ui';
 
-import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
-
-import '../battle/battle_detail_strings.dart';
 import '../battle/battle_models.dart';
-import '../battle/battle_pills.dart' as battle_pills;
+import '../battle/battle_ship_details.dart';
+import '../battle/fcd_map_geometry.dart';
+import '../battle/sortie_map_progress.dart';
 import '../game_state/combat_state.dart';
-import '../game_state/fleet_metrics.dart';
 import '../game_state/game_state.dart';
 import '../notification/notification_timer_anchor_store.dart';
 import '../quest/quest_catalog.dart';
+import '../settings/battle_prediction_settings.dart';
 import '../settings/battle_status_effect_settings.dart';
 import '../settings/fleet_display_options.dart';
 import '../settings/header_resource_settings.dart';
@@ -143,6 +141,10 @@ class MasterProjection {
     required this.masterMissions,
     required this.masterMapInfos,
     required this.masterMapAreas,
+    this.expansionSlotEquipmentTypeIds = const <int>{},
+    this.expansionSlotSpecialRules = const <int, ExpansionSlotSpecialRule>{},
+    this.expansionSlotLimitsByShipId = const <int, Set<int>>{},
+    this.hasEquipmentCompatibilityData = false,
   });
 
   final Map<int, MasterShip> masterShips;
@@ -152,6 +154,10 @@ class MasterProjection {
   final Map<int, MasterMission> masterMissions;
   final Map<int, MasterMapInfo> masterMapInfos;
   final Map<int, String> masterMapAreas;
+  final Set<int> expansionSlotEquipmentTypeIds;
+  final Map<int, ExpansionSlotSpecialRule> expansionSlotSpecialRules;
+  final Map<int, Set<int>> expansionSlotLimitsByShipId;
+  final bool hasEquipmentCompatibilityData;
 
   factory MasterProjection.fromGameState(GameState state) => MasterProjection(
     masterShips: state.masterShips,
@@ -161,25 +167,39 @@ class MasterProjection {
     masterMissions: state.masterMissions,
     masterMapInfos: state.masterMapInfos,
     masterMapAreas: state.masterMapAreas,
+    expansionSlotEquipmentTypeIds: state.expansionSlotEquipmentTypeIds,
+    expansionSlotSpecialRules: state.expansionSlotSpecialRules,
+    expansionSlotLimitsByShipId: state.expansionSlotLimitsByShipId,
+    hasEquipmentCompatibilityData: state.hasEquipmentCompatibilityData,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
     'masterShips': <String, Object?>{
-      // Exact 11-field closed set from v1.3 §5.3: includes equipTypeIds and
-      // baseAntiSub required by ExpeditionEvaluator & FleetMetrics.
+      // Closed master ship set including fields used by expedition, fleet metrics,
+      // battle remodel tooltips, construction estimation, inventory, and compatibility.
       for (final ship in masterShips.values)
         '${ship.id}': <String, Object?>{
           'id': ship.id,
           'name': ship.name,
           'shipTypeId': ship.shipTypeId,
+          'sortNo': ship.sortNo,
           'classTypeId': ship.classTypeId,
           'speed': ship.speed,
+          'range': ship.range,
           'maxFuel': ship.maxFuel,
           'maxAmmo': ship.maxAmmo,
           'slotCount': ship.slotCount,
           'slotCapacities': ship.slotCapacities,
+          'buildTimeMinutes': ship.buildTimeMinutes,
           'equipTypeIds': ship.equipTypeIds.toList(),
           'baseAntiSub': ship.baseAntiSub,
+          'afterShipId': ship.afterShipId,
+          'afterLv': ship.afterLv,
+          if (ship.limitedEquipmentIdsByType.isNotEmpty)
+            'limitedEquipmentIdsByType': <String, List<int>>{
+              for (final entry in ship.limitedEquipmentIdsByType.entries)
+                '${entry.key}': entry.value.toList(),
+            },
         },
     },
     'masterShipTypes': <String, Object?>{
@@ -241,6 +261,22 @@ class MasterProjection {
     'masterMapAreas': <String, String>{
       for (final entry in masterMapAreas.entries) '${entry.key}': entry.value,
     },
+    'expansionSlotEquipmentTypeIds': expansionSlotEquipmentTypeIds.toList(),
+    'expansionSlotSpecialRules': <String, Object?>{
+      for (final entry in expansionSlotSpecialRules.entries)
+        '${entry.key}': <String, Object?>{
+          'equipmentMasterId': entry.value.equipmentMasterId,
+          'shipMasterIds': entry.value.shipMasterIds.toList(),
+          'classTypeIds': entry.value.classTypeIds.toList(),
+          'shipTypeIds': entry.value.shipTypeIds.toList(),
+          'minimumImprovement': entry.value.minimumImprovement,
+        },
+    },
+    'expansionSlotLimitsByShipId': <String, List<int>>{
+      for (final entry in expansionSlotLimitsByShipId.entries)
+        '${entry.key}': entry.value.toList(),
+    },
+    'hasEquipmentCompatibilityData': hasEquipmentCompatibilityData,
   };
 
   factory MasterProjection.fromJson(Map<String, Object?> json) {
@@ -249,18 +285,41 @@ class MasterProjection {
     for (final entry in rawShips.entries) {
       final id = int.parse(entry.key);
       final map = _asMap(entry.value, 'masterShip');
+      final rawLimited = map['limitedEquipmentIdsByType'];
+      final limitedEquipmentIdsByType = <int, Set<int>>{};
+      if (rawLimited != null) {
+        final limitedMap = _asMap(rawLimited, 'limitedEquipmentIdsByType');
+        for (final limitEntry in limitedMap.entries) {
+          final typeId = int.tryParse(limitEntry.key);
+          if (typeId == null) {
+            throw FormatException(
+              'Expected int key in limitedEquipmentIdsByType, got ${limitEntry.key}',
+            );
+          }
+          limitedEquipmentIdsByType[typeId] = _requireIntList(
+            limitEntry.value,
+            'limitedEquipmentIdsByType[$typeId]',
+          ).toSet();
+        }
+      }
       ships[id] = MasterShip(
         id: (map['id'] as num?)?.toInt() ?? id,
         name: _requireString(map, 'name'),
         shipTypeId: _requireInt(map, 'shipTypeId'),
+        sortNo: _optInt(map, 'sortNo'),
         classTypeId: _optInt(map, 'classTypeId'),
         speed: _optInt(map, 'speed'),
+        range: _optInt(map, 'range'),
         maxFuel: _optInt(map, 'maxFuel'),
         maxAmmo: _optInt(map, 'maxAmmo'),
         slotCount: _optInt(map, 'slotCount'),
         slotCapacities: _intList(map['slotCapacities']),
+        buildTimeMinutes: _optInt(map, 'buildTimeMinutes'),
         equipTypeIds: _intList(map['equipTypeIds']).toSet(),
         baseAntiSub: _optInt(map, 'baseAntiSub'),
+        afterShipId: _optInt(map, 'afterShipId'),
+        afterLv: _optInt(map, 'afterLv'),
+        limitedEquipmentIdsByType: limitedEquipmentIdsByType,
       );
     }
 
@@ -344,6 +403,71 @@ class MasterProjection {
         int.parse(entry.key): entry.value.toString(),
     };
 
+    final rawExpansionTypes = json['expansionSlotEquipmentTypeIds'];
+    final expansionSlotEquipmentTypeIds = rawExpansionTypes == null
+        ? const <int>{}
+        : _requireIntList(
+            rawExpansionTypes,
+            'expansionSlotEquipmentTypeIds',
+          ).toSet();
+    final rawSpecialRules = json['expansionSlotSpecialRules'];
+    final expansionSlotSpecialRules = <int, ExpansionSlotSpecialRule>{};
+    if (rawSpecialRules != null) {
+      final rulesMap = _asMap(rawSpecialRules, 'expansionSlotSpecialRules');
+      for (final entry in rulesMap.entries) {
+        final keyId = int.tryParse(entry.key);
+        if (keyId == null) {
+          throw FormatException(
+            'Expected int key in expansionSlotSpecialRules, got ${entry.key}',
+          );
+        }
+        final ruleMap = _asMap(entry.value, 'expansionSlotSpecialRule');
+        expansionSlotSpecialRules[keyId] = ExpansionSlotSpecialRule(
+          equipmentMasterId: _optInt(
+            ruleMap,
+            'equipmentMasterId',
+            fallback: keyId,
+          ),
+          shipMasterIds: ruleMap['shipMasterIds'] == null
+              ? const <int>{}
+              : _requireIntList(
+                  ruleMap['shipMasterIds'],
+                  'expansionSlotSpecialRule.shipMasterIds',
+                ).toSet(),
+          classTypeIds: ruleMap['classTypeIds'] == null
+              ? const <int>{}
+              : _requireIntList(
+                  ruleMap['classTypeIds'],
+                  'expansionSlotSpecialRule.classTypeIds',
+                ).toSet(),
+          shipTypeIds: ruleMap['shipTypeIds'] == null
+              ? const <int>{}
+              : _requireIntList(
+                  ruleMap['shipTypeIds'],
+                  'expansionSlotSpecialRule.shipTypeIds',
+                ).toSet(),
+          minimumImprovement: _optInt(ruleMap, 'minimumImprovement'),
+        );
+      }
+    }
+    final rawSlotLimits = json['expansionSlotLimitsByShipId'];
+    final expansionSlotLimitsByShipId = <int, Set<int>>{};
+    if (rawSlotLimits != null) {
+      final limitsMap = _asMap(rawSlotLimits, 'expansionSlotLimitsByShipId');
+      for (final entry in limitsMap.entries) {
+        final shipId = int.tryParse(entry.key);
+        if (shipId == null) {
+          throw FormatException(
+            'Expected int key in expansionSlotLimitsByShipId, got ${entry.key}',
+          );
+        }
+        expansionSlotLimitsByShipId[shipId] = _requireIntList(
+          entry.value,
+          'expansionSlotLimitsByShipId[$shipId]',
+        ).toSet();
+      }
+    }
+
     return MasterProjection(
       masterShips: ships,
       masterShipTypes: shipTypes,
@@ -352,6 +476,11 @@ class MasterProjection {
       masterMissions: missions,
       masterMapInfos: mapInfos,
       masterMapAreas: mapAreas,
+      expansionSlotEquipmentTypeIds: expansionSlotEquipmentTypeIds,
+      expansionSlotSpecialRules: expansionSlotSpecialRules,
+      expansionSlotLimitsByShipId: expansionSlotLimitsByShipId,
+      hasEquipmentCompatibilityData:
+          json['hasEquipmentCompatibilityData'] == true,
     );
   }
 }
@@ -392,6 +521,10 @@ class AccountProjection {
     required this.senka,
     required this.rank,
     this.memberMapInfos = const <int, MemberMapInfo>{},
+    this.availableQuests = const <int, GameQuest>{},
+    this.hasCompleteQuestData = false,
+    this.hasEquipmentInventory = true,
+    this.pendingExportShipIds = const <int>{},
   });
 
   final int memberId;
@@ -428,6 +561,10 @@ class AccountProjection {
   final double? senka;
   final int? rank;
   final Map<int, MemberMapInfo> memberMapInfos;
+  final Map<int, GameQuest> availableQuests;
+  final bool hasCompleteQuestData;
+  final bool hasEquipmentInventory;
+  final Set<int> pendingExportShipIds;
 
   factory AccountProjection.fromSources({
     required GameState state,
@@ -438,11 +575,17 @@ class AccountProjection {
     required double? senka,
     required int? rank,
   }) {
-    final catalogEntries = <QuestCatalogEntry>[
-      if (questCatalog != null)
-        for (final quest in state.quests.values)
-          ?questCatalog.byGameId(quest.id),
-    ];
+    final catalogEntriesById = <int, QuestCatalogEntry>{};
+    if (questCatalog != null) {
+      for (final quest in state.quests.values) {
+        final entry = questCatalog.byGameId(quest.id);
+        if (entry != null) catalogEntriesById[entry.gameId] = entry;
+      }
+      for (final quest in state.availableQuests.values) {
+        final entry = questCatalog.byGameId(quest.id);
+        if (entry != null) catalogEntriesById[entry.gameId] = entry;
+      }
+    }
 
     return AccountProjection(
       memberId: state.memberId,
@@ -468,7 +611,7 @@ class AccountProjection {
       hasQuestData: state.hasQuestData,
       activeQuestCount: state.activeQuestCount,
       questCapacity: state.questCapacity,
-      questCatalogEntries: catalogEntries,
+      questCatalogEntries: catalogEntriesById.values.toList(growable: false),
       anchorageRepairStartedAt: anchorageRepairStartedAt,
       nosakiSparkleStartedAt: nosakiSparkleStartedAt,
       moraleRecoveryAnchors: moraleRecoveryAnchors,
@@ -479,6 +622,10 @@ class AccountProjection {
       senka: senka,
       rank: rank,
       memberMapInfos: Map<int, MemberMapInfo>.of(state.memberMapInfos),
+      availableQuests: state.availableQuests,
+      hasCompleteQuestData: state.hasCompleteQuestData,
+      hasEquipmentInventory: state.hasEquipmentInventory,
+      pendingExportShipIds: state.pendingExportShipIds,
     );
   }
 
@@ -497,6 +644,10 @@ class AccountProjection {
       masterShipTypes: master.masterShipTypes,
       masterSlotItems: master.masterSlotItems,
       masterSlotItemTypes: master.masterSlotItemTypes,
+      expansionSlotEquipmentTypeIds: master.expansionSlotEquipmentTypeIds,
+      expansionSlotSpecialRules: master.expansionSlotSpecialRules,
+      expansionSlotLimitsByShipId: master.expansionSlotLimitsByShipId,
+      hasEquipmentCompatibilityData: master.hasEquipmentCompatibilityData,
       masterMissions: master.masterMissions,
       masterMapInfos: master.masterMapInfos,
       masterMapAreas: master.masterMapAreas,
@@ -509,14 +660,17 @@ class AccountProjection {
       constructionDocks: constructionDocks,
       landBases: landBases,
       quests: quests,
+      availableQuests: availableQuests,
       hasQuestData: hasQuestData,
+      hasCompleteQuestData: hasCompleteQuestData,
       activeQuestCount: activeQuestCount,
       questCapacity: questCapacity,
       combinedFleetType: combinedFleetType,
       serverOrigin: serverOrigin,
       hasMasterData: master.masterShips.isNotEmpty,
       hasPortData: hasPortData,
-      hasEquipmentInventory: true,
+      hasEquipmentInventory: hasEquipmentInventory,
+      pendingExportShipIds: pendingExportShipIds,
       combatState: combatState,
       updatedAt: updatedAt,
     );
@@ -677,23 +831,15 @@ class AccountProjection {
         },
     ],
     'quests': <Map<String, Object?>>[
-      for (final q in quests.values)
-        <String, Object?>{
-          'id': q.id,
-          'title': q.title,
-          'detail': q.detail,
-          'category': q.category,
-          'type': q.type,
-          'state': q.state,
-          'progressFlag': q.progressFlag,
-          'materials': q.materials,
-          'progressCurrent': q.progressCurrent,
-          'progressRequired': q.progressRequired,
-          'localCompletionVerified': q.localCompletionVerified,
-          'updatedAtMs': q.updatedAt?.toUtc().millisecondsSinceEpoch,
-        },
+      for (final q in quests.values) _gameQuestToJson(q),
+    ],
+    'availableQuests': <Map<String, Object?>>[
+      for (final q in availableQuests.values) _gameQuestToJson(q),
     ],
     'hasQuestData': hasQuestData,
+    'hasCompleteQuestData': hasCompleteQuestData,
+    'hasEquipmentInventory': hasEquipmentInventory,
+    'pendingExportShipIds': pendingExportShipIds.toList(),
     'activeQuestCount': activeQuestCount,
     'questCapacity': questCapacity,
     'questCatalogEntries': <Map<String, Object?>>[
@@ -931,22 +1077,20 @@ class AccountProjection {
 
     final quests = <int, GameQuest>{};
     for (final rawQuest in _requireList(json, 'quests')) {
-      final map = _asMap(rawQuest, 'quest');
-      final quest = GameQuest(
-        id: _requireInt(map, 'id'),
-        title: _requireString(map, 'title'),
-        detail: (map['detail'] as String?) ?? '',
-        category: _optInt(map, 'category'),
-        type: _optInt(map, 'type'),
-        state: _optInt(map, 'state'),
-        progressFlag: _optInt(map, 'progressFlag'),
-        materials: _intList(map['materials']),
-        progressCurrent: (map['progressCurrent'] as num?)?.toInt(),
-        progressRequired: (map['progressRequired'] as num?)?.toInt(),
-        localCompletionVerified: map['localCompletionVerified'] as bool?,
-        updatedAt: _optUtcTime(map['updatedAtMs']),
-      );
+      final quest = _gameQuestFromJson(rawQuest, 'quest');
       quests[quest.id] = quest;
+    }
+
+    final availableQuests = <int, GameQuest>{};
+    final rawAvailableQuests = json['availableQuests'];
+    if (rawAvailableQuests != null) {
+      if (rawAvailableQuests is! List) {
+        throw const FormatException('Expected list "availableQuests"');
+      }
+      for (final rawQuest in rawAvailableQuests) {
+        final quest = _gameQuestFromJson(rawQuest, 'availableQuest');
+        availableQuests[quest.id] = quest;
+      }
     }
 
     final catalogEntries = <QuestCatalogEntry>[];
@@ -979,28 +1123,38 @@ class AccountProjection {
     }
 
     final memberMapInfos = <int, MemberMapInfo>{};
-    for (final rawInfo
-        in ((json['memberMapInfos'] as List?) ?? const <Object?>[])) {
-      final map = _asMap(rawInfo, 'memberMapInfo');
-      final info = MemberMapInfo(
-        id: _requireInt(map, 'id'),
-        mapAreaId: _optInt(map, 'mapAreaId'),
-        mapNo: _optInt(map, 'mapNo'),
-        name: (map['name'] as String?) ?? '',
-        operationText: (map['operationText'] as String?) ?? '',
-        cleared: map['cleared'] == true,
-        defeatCount: (map['defeatCount'] as num?)?.toInt(),
-        requiredDefeatCount: (map['requiredDefeatCount'] as num?)?.toInt(),
-        currentHp: (map['currentHp'] as num?)?.toInt(),
-        maxHp: (map['maxHp'] as num?)?.toInt(),
-        gaugeType: (map['gaugeType'] as num?)?.toInt(),
-        gaugeNum: (map['gaugeNum'] as num?)?.toInt(),
-        gaugeMaxNum: (map['gaugeMaxNum'] as num?)?.toInt(),
-        selectedRank: (map['selectedRank'] as num?)?.toInt(),
-        isEvent: map['isEvent'] == true,
-      );
-      memberMapInfos[info.id] = info;
+    final rawMemberMapInfos = json['memberMapInfos'];
+    if (rawMemberMapInfos != null) {
+      if (rawMemberMapInfos is! List) {
+        throw const FormatException('Expected list "memberMapInfos"');
+      }
+      for (final rawInfo in rawMemberMapInfos) {
+        final map = _asMap(rawInfo, 'memberMapInfo');
+        final info = MemberMapInfo(
+          id: _requireInt(map, 'id'),
+          mapAreaId: _optInt(map, 'mapAreaId'),
+          mapNo: _optInt(map, 'mapNo'),
+          name: (map['name'] as String?) ?? '',
+          operationText: (map['operationText'] as String?) ?? '',
+          cleared: map['cleared'] == true,
+          defeatCount: (map['defeatCount'] as num?)?.toInt(),
+          requiredDefeatCount: (map['requiredDefeatCount'] as num?)?.toInt(),
+          currentHp: (map['currentHp'] as num?)?.toInt(),
+          maxHp: (map['maxHp'] as num?)?.toInt(),
+          gaugeType: (map['gaugeType'] as num?)?.toInt(),
+          gaugeNum: (map['gaugeNum'] as num?)?.toInt(),
+          gaugeMaxNum: (map['gaugeMaxNum'] as num?)?.toInt(),
+          selectedRank: (map['selectedRank'] as num?)?.toInt(),
+          isEvent: map['isEvent'] == true,
+        );
+        memberMapInfos[info.id] = info;
+      }
     }
+
+    final rawPendingExport = json['pendingExportShipIds'];
+    final pendingExportShipIds = rawPendingExport == null
+        ? const <int>{}
+        : _requireIntList(rawPendingExport, 'pendingExportShipIds').toSet();
 
     return AccountProjection(
       memberId: _requireInt(json, 'memberId'),
@@ -1039,6 +1193,10 @@ class AccountProjection {
       senka: (json['senka'] as num?)?.toDouble(),
       rank: (json['rank'] as num?)?.toInt(),
       memberMapInfos: memberMapInfos,
+      availableQuests: availableQuests,
+      hasCompleteQuestData: json['hasCompleteQuestData'] == true,
+      hasEquipmentInventory: json['hasEquipmentInventory'] != false,
+      pendingExportShipIds: pendingExportShipIds,
     );
   }
 }
@@ -1366,334 +1524,536 @@ class SortieExperienceProjection {
   }
 }
 
-class BattleShipProjection {
-  const BattleShipProjection({
-    required this.id,
-    required this.position,
-    required this.displayLabel,
-    required this.hp,
-    required this.maxHp,
-    required this.isEscaped,
-    this.hpUnknown = false,
-  });
-
-  final int id;
-  final int position;
-  final String displayLabel;
-  final int hp;
-  final int maxHp;
-  final bool isEscaped;
-  final bool hpUnknown;
-
-  bool get isSunk => !hpUnknown && hp <= 0;
-  bool get isHeavilyDamaged =>
-      !hpUnknown && !isSunk && maxHp > 0 && hp * 4 <= maxHp;
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'id': id,
-    'position': position,
-    'displayLabel': displayLabel,
-    'hp': hp,
-    'maxHp': maxHp,
-    'isEscaped': isEscaped,
-    'hpUnknown': hpUnknown,
-  };
-
-  factory BattleShipProjection.fromJson(Object? value) {
-    final map = _asMap(value, 'battleShip');
-    return BattleShipProjection(
-      id: _optInt(map, 'id'),
-      position: _requireInt(map, 'position'),
-      displayLabel: _requireString(map, 'displayLabel'),
-      hp: _optInt(map, 'hp'),
-      maxHp: _optInt(map, 'maxHp'),
-      isEscaped: map['isEscaped'] == true,
-      hpUnknown: map['hpUnknown'] == true,
-    );
-  }
-}
-
-class BattleDamageControlEntry {
-  const BattleDamageControlEntry({
-    required this.position,
-    required this.shipLabel,
-    required this.kindLabel,
-  });
-
-  final int position;
-  final String shipLabel;
-  final String kindLabel;
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'position': position,
-    'shipLabel': shipLabel,
-    'kindLabel': kindLabel,
-  };
-
-  factory BattleDamageControlEntry.fromJson(Object? value) {
-    final map = _asMap(value, 'damageControl');
-    return BattleDamageControlEntry(
-      position: _requireInt(map, 'position'),
-      shipLabel: _requireString(map, 'shipLabel'),
-      kindLabel: _requireString(map, 'kindLabel'),
-    );
-  }
-}
-
-/// Complete v1 battle projection strictly matching v1.3 §5.5 display spec table.
+/// Single-model battle projection carrying full [LiveBattle],
+/// [SortieMapProgress], and [FcdMapGeometry] payloads.
 class BattleProjection {
   const BattleProjection({
-    this.hasBattle = false,
-    this.forecastNodeLabel = '',
-    this.nodeDisplayString = '',
-    this.rankDisplayString = '',
-    this.displayStage = BattleDisplayStage.navigation,
-    this.isPractice = false,
     this.isPredictionConfirmed = true,
-    this.nodeTypeLabels = const <String>[],
-    this.enemyFleetName = '',
-    this.friendMain = const <BattleShipProjection>[],
-    this.friendEscort = const <BattleShipProjection>[],
-    this.enemyMain = const <BattleShipProjection>[],
-    this.enemyEscort = const <BattleShipProjection>[],
-    this.mvpPositions = const <int>[],
-    this.friendFormationLabel = '',
-    this.enemyFormationLabel = '',
-    this.engagementLabel = '',
-    this.airPowerKnown = false,
-    this.airPowerValue = 0,
-    this.airSuperiorityLabel = '',
-    this.lineOfSightKnown = false,
-    this.lineOfSightValue = 0,
-    this.phaseDisplayStrings = const <String>[],
-    this.damageControlConsumed = const <BattleDamageControlEntry>[],
+    this.liveBattle,
+    this.sortieMapProgress,
+    this.sortieMapGeometry,
   });
 
   static const BattleProjection empty = BattleProjection();
 
-  final bool hasBattle;
-  final String forecastNodeLabel;
-  final String nodeDisplayString;
-  final String rankDisplayString;
-  final BattleDisplayStage displayStage;
-  final bool isPractice;
   final bool isPredictionConfirmed;
-  final List<String> nodeTypeLabels;
-  final String enemyFleetName;
-  final List<BattleShipProjection> friendMain;
-  final List<BattleShipProjection> friendEscort;
-  final List<BattleShipProjection> enemyMain;
-  final List<BattleShipProjection> enemyEscort;
-  final List<int> mvpPositions;
-  final String friendFormationLabel;
-  final String enemyFormationLabel;
-  final String engagementLabel;
-  final bool airPowerKnown;
-  final int airPowerValue;
-  final String airSuperiorityLabel;
-  final bool lineOfSightKnown;
-  final double lineOfSightValue;
-  final List<String> phaseDisplayStrings;
-  final List<BattleDamageControlEntry> damageControlConsumed;
+  final LiveBattle? liveBattle;
+  final SortieMapProgress? sortieMapProgress;
+  final FcdMapGeometry? sortieMapGeometry;
+
+  bool get hasBattle => liveBattle != null;
 
   factory BattleProjection.fromLiveBattle({
     required LiveBattle? battle,
-    required GameState gameState,
     required bool isPredictionConfirmed,
-    required Locale locale,
+    SortieMapProgress? sortieMapProgress,
+    FcdMapGeometry? sortieMapGeometry,
   }) {
     if (battle == null ||
         (battle.friendShips.isEmpty &&
             battle.displayStage == BattleDisplayStage.navigation &&
             battle.context.mapAreaId <= 0 &&
             !battle.context.practice)) {
-      return empty;
-    }
-
-    final strings = BattleDetailStrings.forLocale(locale);
-    final l10n = lookupAppLocalizations(locale);
-    final localizedNode = strings.localize(battle.context.forecastNodeLabel);
-    final mapLabel = strings.localize(battle.context.mapLabel);
-    final nodeDisplay = battle.context.practice
-        ? mapLabel
-        : '$mapLabel $localizedNode'.trim();
-
-    int? fleetAirPower;
-    double? fleetLos;
-    if (battle.context.deckId > 0) {
-      final fleet = gameState.fleets
-          .where((f) => f.id == battle.context.deckId)
-          .firstOrNull;
-      if (fleet != null) {
-        final metrics = FleetMetrics.fromState(gameState, fleet);
-        fleetAirPower = metrics.airPower;
-        if (metrics.formula33.isNotEmpty) {
-          fleetLos = metrics.formula33.first.total;
-        }
+      if (sortieMapProgress == null && isPredictionConfirmed) {
+        return empty;
       }
+      return BattleProjection(
+        isPredictionConfirmed: isPredictionConfirmed,
+        sortieMapProgress: sortieMapProgress,
+        sortieMapGeometry: sortieMapGeometry,
+      );
     }
-
-    List<BattleShipProjection> convertShips(List<BattleShipSnapshot> list) => [
-      for (final ship in list)
-        BattleShipProjection(
-          id: ship.ownedShipId ?? ship.masterId,
-          position: ship.position,
-          displayLabel: ship.name,
-          hp: ship.currentHp,
-          maxHp: ship.maxHp,
-          isEscaped: ship.isEscaped,
-          hpUnknown: ship.hpUnknown,
-        ),
-    ];
-
-    final damageControls = <BattleDamageControlEntry>[];
-    for (final ship in battle.friendShips) {
-      for (final itemId in ship.damageControlUsedThisBattle) {
-        final kind = itemId == 43
-            ? l10n.advanceWarningGoddess
-            : itemId == 42
-            ? l10n.advanceWarningPersonnel
-            : strings.damageControl;
-        damageControls.add(
-          BattleDamageControlEntry(
-            position: ship.position,
-            shipLabel: ship.name,
-            kindLabel: kind,
-          ),
-        );
-      }
-    }
-
-    final phases = <String>[
-      if (battle.phaseLabel.trim().isNotEmpty)
-        strings.localize(battle.phaseLabel.trim()),
-    ];
 
     return BattleProjection(
-      hasBattle: true,
-      forecastNodeLabel: battle.context.forecastNodeLabel,
-      nodeDisplayString: nodeDisplay,
-      rankDisplayString: battle.rank.label,
-      displayStage: battle.displayStage,
-      isPractice: battle.context.practice,
       isPredictionConfirmed: isPredictionConfirmed,
-      nodeTypeLabels: [
-        for (final label in battle.context.nodeTypeLabels)
-          strings.localize(label),
-      ],
-      enemyFleetName: battleEnemyFleetDisplayName(battle.enemyFleetName),
-      friendMain: convertShips(battle.friendMain),
-      friendEscort: convertShips(battle.friendEscort),
-      enemyMain: convertShips(battle.enemyMain),
-      enemyEscort: convertShips(battle.enemyEscort),
-      mvpPositions: List<int>.unmodifiable(battle.mvpPositions),
-      friendFormationLabel: battle.friendFormation > 0
-          ? strings.localize(
-              battle_pills.formationLabel(battle.friendFormation),
-            )
-          : '',
-      enemyFormationLabel: battle.enemyFormation > 0
-          ? strings.localize(battle_pills.formationLabel(battle.enemyFormation))
-          : '',
-      engagementLabel: battle.engagement > 0
-          ? strings.localize(battle_pills.engagementLabel(battle.engagement))
-          : '',
-      airPowerKnown: fleetAirPower != null,
-      airPowerValue: fleetAirPower ?? 0,
-      airSuperiorityLabel: battle.airSuperiority != null
-          ? strings.localize(battle.airSuperiority!)
-          : '',
-      lineOfSightKnown: fleetLos != null,
-      lineOfSightValue: fleetLos ?? 0,
-      phaseDisplayStrings: phases,
-      damageControlConsumed: damageControls,
+      liveBattle: battle,
+      sortieMapProgress: sortieMapProgress,
+      sortieMapGeometry: sortieMapGeometry,
     );
   }
 
-  Map<String, Object?> toJson() => <String, Object?>{
-    'hasBattle': hasBattle,
-    'forecastNodeLabel': forecastNodeLabel,
-    'nodeDisplayString': nodeDisplayString,
-    'rankDisplayString': rankDisplayString,
-    'displayStage': displayStage.name,
-    'isPractice': isPractice,
-    'isPredictionConfirmed': isPredictionConfirmed,
-    'nodeTypeLabels': nodeTypeLabels,
-    'enemyFleetName': enemyFleetName,
-    'friendMain': [for (final s in friendMain) s.toJson()],
-    'friendEscort': [for (final s in friendEscort) s.toJson()],
-    'enemyMain': [for (final s in enemyMain) s.toJson()],
-    'enemyEscort': [for (final s in enemyEscort) s.toJson()],
-    'mvpPositions': mvpPositions,
-    'friendFormationLabel': friendFormationLabel,
-    'enemyFormationLabel': enemyFormationLabel,
-    'engagementLabel': engagementLabel,
-    'airPowerKnown': airPowerKnown,
-    'airPowerValue': airPowerValue,
-    'airSuperiorityLabel': airSuperiorityLabel,
-    'lineOfSightKnown': lineOfSightKnown,
-    'lineOfSightValue': lineOfSightValue,
-    'phaseDisplayStrings': phaseDisplayStrings,
-    'damageControlConsumed': [
-      for (final item in damageControlConsumed) item.toJson(),
-    ],
-  };
+  Map<String, Object?> toJson() {
+    final geometryJson = sortieMapGeometry == null
+        ? null
+        : _fcdMapGeometryToJson(sortieMapGeometry!);
+    return <String, Object?>{
+      'hasBattle': hasBattle,
+      'isPredictionConfirmed': isPredictionConfirmed,
+      if (liveBattle != null) 'liveBattle': _liveBattleToJson(liveBattle!),
+      if (sortieMapProgress != null)
+        'sortieMapProgress': _sortieMapProgressToJson(sortieMapProgress!),
+      'sortieMapGeometry': ?geometryJson,
+    };
+  }
 
   factory BattleProjection.fromJson(Map<String, Object?> json) {
     final hasBattle = json['hasBattle'] == true;
-    if (!hasBattle) return empty;
-    final stageName = json['displayStage'] as String? ?? 'navigation';
-    final stage = BattleDisplayStage.values.firstWhere(
-      (s) => s.name == stageName,
-      orElse: () => BattleDisplayStage.navigation,
-    );
+    final confirmed = json['isPredictionConfirmed'] != false;
+    final rawProgress = json['sortieMapProgress'];
+    final progress = rawProgress == null
+        ? null
+        : _sortieMapProgressFromJson(rawProgress);
+    final rawGeometry = json['sortieMapGeometry'];
+    final geometry = rawGeometry == null
+        ? null
+        : _fcdMapGeometryFromJson(rawGeometry);
+    final rawLiveBattle = json['liveBattle'];
+    if (!hasBattle) {
+      if (rawLiveBattle != null) {
+        throw const FormatException(
+          'Unexpected liveBattle when hasBattle is false',
+        );
+      }
+      if (progress == null && confirmed) return empty;
+      return BattleProjection(
+        isPredictionConfirmed: confirmed,
+        sortieMapProgress: progress,
+        sortieMapGeometry: geometry,
+      );
+    }
+    if (rawLiveBattle == null) {
+      throw const FormatException(
+        'Missing required liveBattle when hasBattle is true',
+      );
+    }
     return BattleProjection(
-      hasBattle: true,
-      forecastNodeLabel: (json['forecastNodeLabel'] as String?) ?? '',
-      nodeDisplayString: (json['nodeDisplayString'] as String?) ?? '',
-      rankDisplayString: (json['rankDisplayString'] as String?) ?? '—',
-      displayStage: stage,
-      isPractice: json['isPractice'] == true,
-      isPredictionConfirmed: json['isPredictionConfirmed'] != false,
-      nodeTypeLabels: ((json['nodeTypeLabels'] as List?) ?? const <Object?>[])
-          .whereType<String>()
-          .toList(growable: false),
-      enemyFleetName: (json['enemyFleetName'] as String?) ?? '',
-      friendMain: [
-        for (final s in _requireList(json, 'friendMain'))
-          BattleShipProjection.fromJson(s),
+      isPredictionConfirmed: confirmed,
+      liveBattle: _liveBattleFromJson(rawLiveBattle),
+      sortieMapProgress: progress,
+      sortieMapGeometry: geometry,
+    );
+  }
+}
+
+Map<String, Object?> _liveBattleToJson(LiveBattle battle) => <String, Object?>{
+  'context': <String, Object?>{
+    'mapAreaId': battle.context.mapAreaId,
+    'mapInfoNo': battle.context.mapInfoNo,
+    'node': battle.context.node,
+    'bossNode': battle.context.bossNode,
+    'deckId': battle.context.deckId,
+    'combinedFleetType': battle.context.combinedFleetType.apiValue,
+    'practice': battle.context.practice,
+    'eventId': battle.context.eventId,
+    'eventKind': battle.context.eventKind,
+    if (battle.context.nodeDisplayLabel != null)
+      'nodeDisplayLabel': battle.context.nodeDisplayLabel,
+    if (battle.context.nodeTypeOverride != null)
+      'nodeTypeOverride': battle.context.nodeTypeOverride,
+  },
+  'friendMain': [for (final s in battle.friendMain) _battleShipToJson(s)],
+  'friendEscort': [for (final s in battle.friendEscort) _battleShipToJson(s)],
+  'enemyMain': [for (final s in battle.enemyMain) _battleShipToJson(s)],
+  'enemyEscort': [for (final s in battle.enemyEscort) _battleShipToJson(s)],
+  'rank': battle.rank.name,
+  'status': battle.status.name,
+  'displayStage': battle.displayStage.name,
+  'phaseLabel': battle.phaseLabel,
+  'friendFormation': battle.friendFormation,
+  'enemyFormation': battle.enemyFormation,
+  'engagement': battle.engagement,
+  'enemyFleetName': battle.enemyFleetName,
+  'mvpPositions': battle.mvpPositions,
+  if (battle.dropShipMasterId != null)
+    'dropShipMasterId': battle.dropShipMasterId,
+  'dropShipMasterIds': battle.dropShipMasterIds,
+  if (battle.dropItemId != null) 'dropItemId': battle.dropItemId,
+  if (battle.dropItemName != null) 'dropItemName': battle.dropItemName,
+  'rewardItems': [
+    for (final r in battle.rewardItems)
+      <String, Object?>{
+        'kind': r.kind.name,
+        'id': r.id,
+        'count': r.count,
+        'name': r.name,
+      },
+  ],
+  'resourceChanges': [
+    for (final c in battle.resourceChanges)
+      <String, Object?>{
+        'typeApiId': c.type.apiId,
+        'amount': c.amount,
+        'radarReduced': c.radarReduced,
+      },
+  ],
+  if (battle.airSuperiority != null) 'airSuperiority': battle.airSuperiority,
+  if (battle.landBaseRaid != null)
+    'landBaseRaid': <String, Object?>{
+      'areaId': battle.landBaseRaid!.areaId,
+      'airSuperiority': battle.landBaseRaid!.airSuperiority,
+      'bases': [
+        for (final b in battle.landBaseRaid!.bases)
+          <String, Object?>{
+            'baseId': b.baseId,
+            'name': b.name,
+            'currentHp': b.currentHp,
+            'maxHp': b.maxHp,
+            'damage': b.damage,
+          },
       ],
-      friendEscort: [
-        for (final s in _requireList(json, 'friendEscort'))
-          BattleShipProjection.fromJson(s),
-      ],
-      enemyMain: [
-        for (final s in _requireList(json, 'enemyMain'))
-          BattleShipProjection.fromJson(s),
-      ],
-      enemyEscort: [
-        for (final s in _requireList(json, 'enemyEscort'))
-          BattleShipProjection.fromJson(s),
-      ],
-      mvpPositions: _intList(json['mvpPositions']),
-      friendFormationLabel: (json['friendFormationLabel'] as String?) ?? '',
-      enemyFormationLabel: (json['enemyFormationLabel'] as String?) ?? '',
-      engagementLabel: (json['engagementLabel'] as String?) ?? '',
-      airPowerKnown: json['airPowerKnown'] == true,
-      airPowerValue: _optInt(json, 'airPowerValue'),
-      airSuperiorityLabel: (json['airSuperiorityLabel'] as String?) ?? '',
-      lineOfSightKnown: json['lineOfSightKnown'] == true,
-      lineOfSightValue: (json['lineOfSightValue'] as num?)?.toDouble() ?? 0,
-      phaseDisplayStrings:
-          ((json['phaseDisplayStrings'] as List?) ?? const <Object?>[])
-              .whereType<String>()
-              .toList(growable: false),
-      damageControlConsumed: [
-        for (final d in _requireList(json, 'damageControlConsumed'))
-          BattleDamageControlEntry.fromJson(d),
+    },
+  if (battle.enemyPreviewShips != null)
+    'enemyPreviewShips': [
+      for (final e in battle.enemyPreviewShips!)
+        <String, Object?>{
+          'masterId': e.masterId,
+          'name': e.name,
+          'fleetRole': e.fleetRole.name,
+        },
+    ],
+  'enemyPreviewCombined': battle.enemyPreviewCombined,
+  if (battle.lastFormation != null) 'lastFormation': battle.lastFormation,
+};
+
+LiveBattle _liveBattleFromJson(Object? raw) {
+  final map = _asMap(raw, 'liveBattle');
+  final ctxMap = _requireMap(map, 'context');
+  final ctx = BattleContext(
+    mapAreaId: _optInt(ctxMap, 'mapAreaId'),
+    mapInfoNo: _optInt(ctxMap, 'mapInfoNo'),
+    node: _optInt(ctxMap, 'node'),
+    bossNode: _optInt(ctxMap, 'bossNode'),
+    deckId: _optInt(ctxMap, 'deckId', fallback: 1),
+    combinedFleetType: CombinedFleetType.fromApiValue(
+      _optInt(ctxMap, 'combinedFleetType'),
+    ),
+    practice: ctxMap['practice'] == true,
+    eventId: _optInt(ctxMap, 'eventId'),
+    eventKind: _optInt(ctxMap, 'eventKind'),
+    nodeDisplayLabel: ctxMap['nodeDisplayLabel'] as String?,
+    nodeTypeOverride: ctxMap['nodeTypeOverride'] as String?,
+  );
+
+  final rankName = map['rank'] as String?;
+  final rank = BattleRank.values.firstWhere(
+    (r) => r.name == rankName,
+    orElse: () => BattleRank.unknown,
+  );
+  final statusName = map['status'] as String?;
+  final status = LiveBattleStatus.values.firstWhere(
+    (s) => s.name == statusName,
+    orElse: () => LiveBattleStatus.forecast,
+  );
+  final stageName = map['displayStage'] as String?;
+  final stage = BattleDisplayStage.values.firstWhere(
+    (s) => s.name == stageName,
+    orElse: () => BattleDisplayStage.battle,
+  );
+
+  final rewardItems = <BattleRewardItem>[];
+  for (final rawReward
+      in ((map['rewardItems'] as List?) ?? const <Object?>[])) {
+    final rMap = _asMap(rawReward, 'rewardItem');
+    final kindName = rMap['kind'] as String?;
+    final kind = BattleRewardKind.values.firstWhere(
+      (k) => k.name == kindName,
+      orElse: () => BattleRewardKind.item,
+    );
+    rewardItems.add(
+      BattleRewardItem(
+        kind: kind,
+        id: _optInt(rMap, 'id'),
+        count: _optInt(rMap, 'count'),
+        name: (rMap['name'] as String?) ?? '',
+      ),
+    );
+  }
+
+  final resourceChanges = <BattleResourceChange>[];
+  for (final rawChange
+      in ((map['resourceChanges'] as List?) ?? const <Object?>[])) {
+    final cMap = _asMap(rawChange, 'resourceChange');
+    final type = GameResourceType.fromApiId(_optInt(cMap, 'typeApiId'));
+    if (type != null) {
+      resourceChanges.add(
+        BattleResourceChange(
+          type: type,
+          amount: _optInt(cMap, 'amount'),
+          radarReduced: cMap['radarReduced'] == true,
+        ),
+      );
+    }
+  }
+
+  LandBaseRaidResult? landBaseRaid;
+  if (map['landBaseRaid'] case final rawRaid?) {
+    final rMap = _asMap(rawRaid, 'landBaseRaid');
+    landBaseRaid = LandBaseRaidResult(
+      areaId: _optInt(rMap, 'areaId'),
+      airSuperiority: (rMap['airSuperiority'] as String?) ?? '未知',
+      bases: <LandBaseRaidSnapshot>[
+        for (final rawBase in _requireList(rMap, 'bases'))
+          () {
+            final bMap = _asMap(rawBase, 'landBaseRaidSnapshot');
+            return LandBaseRaidSnapshot(
+              baseId: _optInt(bMap, 'baseId'),
+              name: (bMap['name'] as String?) ?? '',
+              currentHp: _optInt(bMap, 'currentHp'),
+              maxHp: _optInt(bMap, 'maxHp'),
+              damage: _optInt(bMap, 'damage'),
+            );
+          }(),
       ],
     );
   }
+
+  List<EnemyPreviewShip>? enemyPreviewShips;
+  if (map.containsKey('enemyPreviewShips') &&
+      map['enemyPreviewShips'] != null) {
+    final list = map['enemyPreviewShips'];
+    if (list is! List) {
+      throw const FormatException('Expected list for enemyPreviewShips');
+    }
+    enemyPreviewShips = <EnemyPreviewShip>[
+      for (final rawEnemy in list)
+        () {
+          final eMap = _asMap(rawEnemy, 'enemyPreviewShip');
+          final roleName = eMap['fleetRole'] as String?;
+          final role = BattleFleetRole.values.firstWhere(
+            (r) => r.name == roleName,
+            orElse: () => BattleFleetRole.main,
+          );
+          return EnemyPreviewShip(
+            masterId: _optInt(eMap, 'masterId'),
+            name: (eMap['name'] as String?) ?? '',
+            fleetRole: role,
+          );
+        }(),
+    ];
+  }
+
+  return LiveBattle(
+    context: ctx,
+    friendMain: [
+      for (final s in _requireList(map, 'friendMain')) _battleShipFromJson(s),
+    ],
+    friendEscort: [
+      for (final s in _requireList(map, 'friendEscort')) _battleShipFromJson(s),
+    ],
+    enemyMain: [
+      for (final s in _requireList(map, 'enemyMain')) _battleShipFromJson(s),
+    ],
+    enemyEscort: [
+      for (final s in _requireList(map, 'enemyEscort')) _battleShipFromJson(s),
+    ],
+    rank: rank,
+    status: status,
+    displayStage: stage,
+    phaseLabel: (map['phaseLabel'] as String?) ?? '战斗',
+    friendFormation: _optInt(map, 'friendFormation'),
+    enemyFormation: _optInt(map, 'enemyFormation'),
+    engagement: _optInt(map, 'engagement'),
+    enemyFleetName: (map['enemyFleetName'] as String?) ?? '',
+    mvpPositions: _intList(map['mvpPositions']),
+    dropShipMasterId: (map['dropShipMasterId'] as num?)?.toInt(),
+    dropShipMasterIds: _intList(map['dropShipMasterIds']),
+    dropItemId: (map['dropItemId'] as num?)?.toInt(),
+    dropItemName: map['dropItemName'] as String?,
+    rewardItems: rewardItems,
+    resourceChanges: resourceChanges,
+    airSuperiority: map['airSuperiority'] as String?,
+    landBaseRaid: landBaseRaid,
+    enemyPreviewShips: enemyPreviewShips,
+    enemyPreviewCombined: map['enemyPreviewCombined'] == true,
+    lastFormation: (map['lastFormation'] as num?)?.toInt(),
+  );
+}
+
+Map<String, Object?> _battleShipToJson(BattleShipSnapshot ship) =>
+    <String, Object?>{
+      'masterId': ship.masterId,
+      if (ship.ownedShipId != null) 'ownedShipId': ship.ownedShipId,
+      'name': ship.name,
+      'side': ship.side.name,
+      'fleetRole': ship.fleetRole.name,
+      'position': ship.position,
+      'initialHp': ship.initialHp,
+      'maxHp': ship.maxHp,
+      'currentHp': ship.currentHp,
+      'damageDealt': ship.damageDealt,
+      'damageReceived': ship.damageReceived,
+      'condition': ship.condition,
+      'equipmentMasterIds': ship.equipmentMasterIds,
+      'usedDamageControlItemIds': ship.usedDamageControlItemIds,
+      'damageControlUsedThisBattle': ship.damageControlUsedThisBattle,
+      'isEscaped': ship.isEscaped,
+      'hpUnknown': ship.hpUnknown,
+      if (ship.details != null) 'details': _shipDetailsToJson(ship.details!),
+    };
+
+BattleShipSnapshot _battleShipFromJson(Object? raw) {
+  final map = _asMap(raw, 'battleShipSnapshot');
+  final sideName = map['side'] as String?;
+  final side = BattleSide.values.firstWhere(
+    (s) => s.name == sideName,
+    orElse: () => BattleSide.friend,
+  );
+  final roleName = map['fleetRole'] as String?;
+  final role = BattleFleetRole.values.firstWhere(
+    (r) => r.name == roleName,
+    orElse: () => BattleFleetRole.main,
+  );
+  return BattleShipSnapshot(
+    masterId: _optInt(map, 'masterId'),
+    ownedShipId: (map['ownedShipId'] as num?)?.toInt(),
+    name: (map['name'] as String?) ?? '',
+    side: side,
+    fleetRole: role,
+    position: _optInt(map, 'position'),
+    initialHp: _optInt(map, 'initialHp'),
+    maxHp: _optInt(map, 'maxHp'),
+    currentHp: _optInt(map, 'currentHp'),
+    damageDealt: _optInt(map, 'damageDealt'),
+    damageReceived: _optInt(map, 'damageReceived'),
+    condition: _optInt(map, 'condition', fallback: 49),
+    equipmentMasterIds: _intList(map['equipmentMasterIds']),
+    usedDamageControlItemIds: _intList(map['usedDamageControlItemIds']),
+    damageControlUsedThisBattle: _intList(map['damageControlUsedThisBattle']),
+    isEscaped: map['isEscaped'] == true,
+    hpUnknown: map['hpUnknown'] == true,
+    details: map['details'] == null
+        ? null
+        : _shipDetailsFromJson(map['details']),
+  );
+}
+
+Map<String, Object?> _shipDetailsToJson(
+  BattleShipDetails details,
+) => <String, Object?>{
+  if (details.level != null) 'level': details.level,
+  if (details.nextExperience != null) 'nextExperience': details.nextExperience,
+  if (details.remodelShipId != null) 'remodelShipId': details.remodelShipId,
+  if (details.remodelLevel != null) 'remodelLevel': details.remodelLevel,
+  if (details.remodelName != null) 'remodelName': details.remodelName,
+  if (details.enemyVariant != null) 'enemyVariant': details.enemyVariant,
+  if (details.fuelPercent != null) 'fuelPercent': details.fuelPercent,
+  if (details.ammoPercent != null) 'ammoPercent': details.ammoPercent,
+  if (details.firepower != null) 'firepower': details.firepower,
+  if (details.torpedo != null) 'torpedo': details.torpedo,
+  if (details.antiAir != null) 'antiAir': details.antiAir,
+  if (details.armor != null) 'armor': details.armor,
+  if (details.equipment != null)
+    'equipment': [
+      for (final eq in details.equipment!)
+        <String, Object?>{
+          if (eq.masterId != null) 'masterId': eq.masterId,
+          if (eq.name != null) 'name': eq.name,
+          'iconId': eq.iconId,
+          'improvement': eq.improvement,
+          'proficiency': eq.proficiency,
+          'extra': eq.extra,
+        },
+    ],
+};
+
+BattleShipDetails _shipDetailsFromJson(Object? raw) {
+  final map = _asMap(raw, 'battleShipDetails');
+  List<BattleEquipmentDetails>? equipment;
+  if (map.containsKey('equipment') && map['equipment'] != null) {
+    final list = map['equipment'];
+    if (list is! List) {
+      throw const FormatException('Expected list for details.equipment');
+    }
+    equipment = <BattleEquipmentDetails>[
+      for (final item in list)
+        () {
+          final eMap = _asMap(item, 'battleEquipmentDetails');
+          return BattleEquipmentDetails(
+            masterId: (eMap['masterId'] as num?)?.toInt(),
+            name: eMap['name'] as String?,
+            iconId: _optInt(eMap, 'iconId', fallback: -1),
+            improvement: _optInt(eMap, 'improvement'),
+            proficiency: _optInt(eMap, 'proficiency'),
+            extra: eMap['extra'] == true,
+          );
+        }(),
+    ];
+  }
+  return BattleShipDetails(
+    level: (map['level'] as num?)?.toInt(),
+    nextExperience: (map['nextExperience'] as num?)?.toInt(),
+    remodelShipId: (map['remodelShipId'] as num?)?.toInt(),
+    remodelLevel: (map['remodelLevel'] as num?)?.toInt(),
+    remodelName: map['remodelName'] as String?,
+    enemyVariant: map['enemyVariant'] as String?,
+    fuelPercent: (map['fuelPercent'] as num?)?.toInt(),
+    ammoPercent: (map['ammoPercent'] as num?)?.toInt(),
+    firepower: (map['firepower'] as num?)?.toInt(),
+    torpedo: (map['torpedo'] as num?)?.toInt(),
+    antiAir: (map['antiAir'] as num?)?.toInt(),
+    armor: (map['armor'] as num?)?.toInt(),
+    equipment: equipment,
+  );
+}
+
+Map<String, Object?> _sortieMapProgressToJson(SortieMapProgress progress) =>
+    <String, Object?>{
+      'mapAreaId': progress.mapAreaId,
+      'mapInfoNo': progress.mapInfoNo,
+      'routeIds': progress.routeIds,
+      if (progress.bossRouteId != null) 'bossRouteId': progress.bossRouteId,
+      'isPartial': progress.isPartial,
+    };
+
+SortieMapProgress _sortieMapProgressFromJson(Object? raw) {
+  final map = _asMap(raw, 'sortieMapProgress');
+  return SortieMapProgress(
+    mapAreaId: _requireInt(map, 'mapAreaId'),
+    mapInfoNo: _requireInt(map, 'mapInfoNo'),
+    routeIds: _intList(map['routeIds']),
+    bossRouteId: (map['bossRouteId'] as num?)?.toInt(),
+    isPartial: map['isPartial'] == true,
+  );
+}
+
+Map<String, Object?>? _fcdMapGeometryToJson(FcdMapGeometry geometry) {
+  final spotsJson = <String, Object?>{};
+  for (final entry in geometry.spots.entries) {
+    final spot = entry.value;
+    if (!spot.x.isFinite || !spot.y.isFinite) return null;
+    spotsJson[entry.key] = <String, Object?>{
+      'x': spot.x,
+      'y': spot.y,
+      'type': spot.type,
+    };
+  }
+  final routesJson = <String, Object?>{
+    for (final entry in geometry.routes.entries)
+      '${entry.key}': <String, Object?>{
+        if (entry.value.from != null) 'from': entry.value.from,
+        'to': entry.value.to,
+      },
+  };
+  return <String, Object?>{'routes': routesJson, 'spots': spotsJson};
+}
+
+FcdMapGeometry _fcdMapGeometryFromJson(Object? raw) {
+  final map = _asMap(raw, 'fcdMapGeometry');
+  final rawRoutes = _requireMap(map, 'routes');
+  final routes = <int, FcdMapRoute>{};
+  for (final entry in rawRoutes.entries) {
+    final rMap = _asMap(entry.value, 'fcdMapRoute');
+    routes[int.parse(entry.key)] = FcdMapRoute(
+      from: rMap['from'] as String?,
+      to: _requireString(rMap, 'to'),
+    );
+  }
+  final rawSpots = _requireMap(map, 'spots');
+  final spots = <String, FcdMapSpot>{};
+  for (final entry in rawSpots.entries) {
+    final sMap = _asMap(entry.value, 'fcdMapSpot');
+    final x = (sMap['x'] as num?)?.toDouble();
+    final y = (sMap['y'] as num?)?.toDouble();
+    if (x == null || y == null || !x.isFinite || !y.isFinite) {
+      throw const FormatException('Invalid non-finite FcdMapSpot coordinate');
+    }
+    spots[entry.key] = FcdMapSpot(
+      x: x,
+      y: y,
+      type: (sMap['type'] as String?) ?? '',
+    );
+  }
+  return FcdMapGeometry(routes: routes, spots: spots);
 }
 
 class ProjectedCustomFont {
@@ -1730,6 +2090,8 @@ class SettingsProjection {
     this.fleetDisplayFields = defaultFields,
     this.fleetShipTypeLabelMode = FleetShipTypeLabelMode.localizedName,
     this.battleStatusEffects = const BattleStatusEffectSettings(),
+    this.battleShowLastFormationHint = true,
+    this.battleSectionOrder = defaultBattlePredictionSectionOrder,
     this.moduleDisplayFields = const <String, Set<String>>{},
     this.moduleShowLogo = const <String, bool>{},
     this.moduleShowName = const <String, bool>{},
@@ -1755,6 +2117,8 @@ class SettingsProjection {
   final Set<String> fleetDisplayFields;
   final FleetShipTypeLabelMode fleetShipTypeLabelMode;
   final BattleStatusEffectSettings battleStatusEffects;
+  final bool battleShowLastFormationHint;
+  final List<BattlePredictionSection> battleSectionOrder;
   final Map<String, Set<String>> moduleDisplayFields;
   final Map<String, bool> moduleShowLogo;
   final Map<String, bool> moduleShowName;
@@ -1788,6 +2152,10 @@ class SettingsProjection {
       'damageVibrationFilter': battleStatusEffects.damageVibrationFilter.name,
       'moraleSparkleMode': battleStatusEffects.moraleSparkleMode.name,
     },
+    'battleShowLastFormationHint': battleShowLastFormationHint,
+    'battleSectionOrder': [
+      for (final section in battleSectionOrder) section.name,
+    ],
     'moduleDisplayFields': <String, List<String>>{
       for (final entry in moduleDisplayFields.entries)
         entry.key: entry.value.where((f) => f != 'portrait').toList(),
@@ -1841,6 +2209,21 @@ class SettingsProjection {
         orElse: () => MoraleSparkleMode.blinking,
       ),
     );
+    final rawSectionOrder = json['battleSectionOrder'];
+    final List<BattlePredictionSection> sectionOrder;
+    if (rawSectionOrder == null) {
+      sectionOrder = defaultBattlePredictionSectionOrder;
+    } else if (rawSectionOrder is! List) {
+      throw const FormatException('Expected list "battleSectionOrder"');
+    } else {
+      sectionOrder = normalizeBattlePredictionSectionOrder(
+        rawSectionOrder.expand<BattlePredictionSection>(
+          (name) => BattlePredictionSection.values.where(
+            (section) => section.name == name,
+          ),
+        ),
+      );
+    }
     final moduleDisplayFields = <String, Set<String>>{};
     for (final entry in _requireMap(json, 'moduleDisplayFields').entries) {
       if (entry.value is List) {
@@ -1899,6 +2282,8 @@ class SettingsProjection {
               .toSet(),
       fleetShipTypeLabelMode: shipTypeMode,
       battleStatusEffects: effects,
+      battleShowLastFormationHint: json['battleShowLastFormationHint'] != false,
+      battleSectionOrder: sectionOrder,
       moduleDisplayFields: moduleDisplayFields,
       moduleShowLogo: moduleShowLogo,
       moduleShowName: moduleShowName,
@@ -1912,6 +2297,39 @@ class SettingsProjection {
       gameFullscreen: json['gameFullscreen'] == true,
     );
   }
+}
+
+Map<String, Object?> _gameQuestToJson(GameQuest q) => <String, Object?>{
+  'id': q.id,
+  'title': q.title,
+  'detail': q.detail,
+  'category': q.category,
+  'type': q.type,
+  'state': q.state,
+  'progressFlag': q.progressFlag,
+  'materials': q.materials,
+  'progressCurrent': q.progressCurrent,
+  'progressRequired': q.progressRequired,
+  'localCompletionVerified': q.localCompletionVerified,
+  'updatedAtMs': q.updatedAt?.toUtc().millisecondsSinceEpoch,
+};
+
+GameQuest _gameQuestFromJson(Object? raw, String label) {
+  final map = _asMap(raw, label);
+  return GameQuest(
+    id: _requireInt(map, 'id'),
+    title: _requireString(map, 'title'),
+    detail: (map['detail'] as String?) ?? '',
+    category: _optInt(map, 'category'),
+    type: _optInt(map, 'type'),
+    state: _optInt(map, 'state'),
+    progressFlag: _optInt(map, 'progressFlag'),
+    materials: _intList(map['materials']),
+    progressCurrent: (map['progressCurrent'] as num?)?.toInt(),
+    progressRequired: (map['progressRequired'] as num?)?.toInt(),
+    localCompletionVerified: map['localCompletionVerified'] as bool?,
+    updatedAt: _optUtcTime(map['updatedAtMs']),
+  );
 }
 
 Map<String, Object?> _stringKeyedMap(Map raw) => <String, Object?>{
@@ -1951,6 +2369,19 @@ int _requireInt(Map<String, Object?> json, String key) {
 int _optInt(Map<String, Object?> json, String key, {int fallback = 0}) {
   final value = json[key];
   return value is num ? value.toInt() : fallback;
+}
+
+List<int> _requireIntList(Object? value, String label) {
+  if (value is! List) {
+    throw FormatException('Expected list for $label');
+  }
+  return <int>[
+    for (final v in value)
+      if (v is num)
+        v.toInt()
+      else
+        throw FormatException('Expected int element in $label'),
+  ];
 }
 
 List<int> _intList(Object? value) {

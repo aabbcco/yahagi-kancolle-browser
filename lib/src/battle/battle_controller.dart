@@ -32,8 +32,16 @@ import 'battle_damage_alert.dart';
 import 'battle_detail_models.dart';
 import 'battle_detail_replay_builder.dart';
 
+abstract interface class BattleDisplaySource implements Listenable {
+  LiveBattle? get current;
+  GameState get gameStateSnapshot;
+  SortieMapProgress? get sortieMapProgress;
+  FcdMapGeometry? get sortieMapGeometry;
+  bool get isPredictionConfirmed;
+}
+
 final class BattleController extends ChangeNotifier
-    implements GameApiEventConsumer {
+    implements GameApiEventConsumer, BattleDisplaySource {
   BattleController({
     required this.gameState,
     this.waitForGameState,
@@ -161,6 +169,7 @@ final class BattleController extends ChangeNotifier
   bool _fleetBattleDisplayPending = false;
   bool _disposed = false;
 
+  @override
   LiveBattle? get current {
     final battle = _current;
     final combat = gameState().combatState;
@@ -176,12 +185,14 @@ final class BattleController extends ChangeNotifier
   }
 
   List<BattleRecord> get records => List.unmodifiable(_records);
+  @override
   GameState get gameStateSnapshot => gameState();
   String? get lastError => _lastError;
   BattleSession? get session => _session;
   bool get isDamageControlStateTrusted =>
       _sortieDamageControls.isActive && _sortieDamageControls.isTrusted;
 
+  @override
   SortieMapProgress? get sortieMapProgress {
     if (!_sortieMapFallbackAllowed ||
         _context.practice ||
@@ -217,6 +228,7 @@ final class BattleController extends ChangeNotifier
     );
   }
 
+  @override
   FcdMapGeometry? get sortieMapGeometry {
     final progress = sortieMapProgress;
     final resolver = nodeLabelResolver;
@@ -227,6 +239,7 @@ final class BattleController extends ChangeNotifier
     );
   }
 
+  @override
   bool get isPredictionConfirmed =>
       _lastError == null &&
       (_session?.isConfirmed ?? true) &&

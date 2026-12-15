@@ -1,13 +1,15 @@
-import 'dart:ui';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yahagi_kancolle_browser/src/battle/battle_models.dart';
+import 'package:yahagi_kancolle_browser/src/battle/battle_ship_details.dart';
+import 'package:yahagi_kancolle_browser/src/battle/fcd_map_geometry.dart';
+import 'package:yahagi_kancolle_browser/src/battle/sortie_map_progress.dart';
 import 'package:yahagi_kancolle_browser/src/dualscreen/bottom_state_projection.dart';
 import 'package:yahagi_kancolle_browser/src/dualscreen/dual_screen_settings.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/combat_state.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
 import 'package:yahagi_kancolle_browser/src/notification/notification_timer_anchor_store.dart';
 import 'package:yahagi_kancolle_browser/src/quest/quest_catalog.dart';
+import 'package:yahagi_kancolle_browser/src/settings/battle_prediction_settings.dart';
 import 'package:yahagi_kancolle_browser/src/settings/battle_status_effect_settings.dart';
 import 'package:yahagi_kancolle_browser/src/settings/fleet_display_options.dart';
 import 'package:yahagi_kancolle_browser/src/settings/header_resource_settings.dart';
@@ -36,6 +38,8 @@ void main() {
               slotCapacities: <int>[18, 12, 6, 3],
               equipTypeIds: <int>{6, 7, 8, 25},
               baseAntiSub: 68,
+              afterShipId: 529,
+              afterLv: 85,
             ),
           },
           masterShipTypes: <int, MasterShipType>{
@@ -98,6 +102,8 @@ void main() {
         expect(ship.slotCapacities, <int>[18, 12, 6, 3]);
         expect(ship.equipTypeIds, <int>{6, 7, 8, 25});
         expect(ship.baseAntiSub, 68);
+        expect(ship.afterShipId, 529);
+        expect(ship.afterLv, 85);
 
         final slot = master.masterSlotItems[68]!;
         expect(slot.type, <int>[10, 14, 24, 20, 0]);
@@ -367,9 +373,7 @@ void main() {
 
         final proj = BattleProjection.fromLiveBattle(
           battle: battle,
-          gameState: GameState.empty,
           isPredictionConfirmed: false,
-          locale: const Locale('zh'),
         );
         final roundTrip = BattleProjection.fromJson(
           DualScreenEnvelope.decodeBytes(
@@ -385,18 +389,21 @@ void main() {
         );
 
         expect(roundTrip.hasBattle, isTrue);
-        expect(roundTrip.forecastNodeLabel, 'K');
-        expect(roundTrip.rankDisplayString, 'S');
-        expect(roundTrip.displayStage, BattleDisplayStage.result);
+        final rtBattle = roundTrip.liveBattle!;
+        expect(rtBattle.context.forecastNodeLabel, 'K');
+        expect(rtBattle.rank, BattleRank.s);
+        expect(rtBattle.displayStage, BattleDisplayStage.result);
         expect(roundTrip.isPredictionConfirmed, isFalse);
-        expect(roundTrip.friendEscort.single.isEscaped, isTrue);
-        expect(roundTrip.friendEscort.single.position, 7);
-        expect(roundTrip.enemyMain.single.isSunk, isTrue);
-        expect(roundTrip.damageControlConsumed.length, 1);
-        expect(roundTrip.mvpPositions, <int>[1]);
-        expect(roundTrip.airSuperiorityLabel, isNotEmpty);
-        expect(roundTrip.friendFormationLabel, isNotEmpty);
-        expect(roundTrip.engagementLabel, isNotEmpty);
+        expect(rtBattle.friendEscort.single.isEscaped, isTrue);
+        expect(rtBattle.friendEscort.single.position, 7);
+        expect(rtBattle.enemyMain.single.currentHp, 0);
+        expect(rtBattle.friendMain.single.damageControlUsedThisBattle, <int>[
+          42,
+        ]);
+        expect(rtBattle.mvpPositions, <int>[1]);
+        expect(rtBattle.airSuperiority, '确保');
+        expect(rtBattle.friendFormation, 14);
+        expect(rtBattle.engagement, 3);
       },
     );
 
@@ -415,7 +422,7 @@ void main() {
           ),
           fleetDisplayFields: <String>{'portrait', 'hp', 'level'},
           moduleDisplayFields: <String, Set<String>>{
-            'landBase': <String>{'portrait', 'bars'},
+            'land_base': <String>{'portrait', 'bars'},
           },
           battleStatusEffects: BattleStatusEffectSettings(
             displayScope: BattleEffectDisplayScope.all,
@@ -443,7 +450,7 @@ void main() {
         final roundTrip = SettingsProjection.fromJson(original.toJson());
         expect(roundTrip.themeMode, AppThemeMode.seaSalt);
         expect(roundTrip.fleetDisplayFields, <String>{'hp', 'level'});
-        expect(roundTrip.moduleDisplayFields['landBase'], <String>{'bars'});
+        expect(roundTrip.moduleDisplayFields['land_base'], <String>{'bars'});
         expect(roundTrip.customFonts.single.descriptor.name, 'TestFont');
         expect(roundTrip.customFonts.single.mtimeMs, 12345);
         expect(roundTrip.kc3BundlePath, '/tmp/kc3.json');
@@ -599,6 +606,584 @@ void main() {
         expect(
           ticked.single.ships[1].activity,
           MoraleLookupActivity.expedition,
+        );
+      },
+    );
+
+    test(
+      'BattleProjection round-trips full LiveBattle details, SortieMapProgress, FcdMapGeometry, and non-finite guards',
+      () {
+        final battle = LiveBattle(
+          context: const BattleContext(
+            mapAreaId: 5,
+            mapInfoNo: 3,
+            node: 7,
+            bossNode: 12,
+            deckId: 1,
+            combinedFleetType: CombinedFleetType.surfaceTaskForce,
+            eventId: 4,
+            eventKind: 2,
+            nodeDisplayLabel: 'K',
+            nodeTypeOverride: '夜战',
+          ),
+          friendMain: <BattleShipSnapshot>[
+            BattleShipSnapshot(
+              masterId: 1,
+              ownedShipId: 10,
+              name: '矢矧改二乙',
+              side: BattleSide.friend,
+              fleetRole: BattleFleetRole.main,
+              position: 1,
+              initialHp: 56,
+              maxHp: 56,
+              currentHp: 42,
+              damageDealt: 120,
+              damageReceived: 14,
+              condition: 55,
+              equipmentMasterIds: const <int>[1, 2],
+              usedDamageControlItemIds: const <int>[42],
+              damageControlUsedThisBattle: const <int>[42],
+              details: BattleShipDetails(
+                level: 99,
+                nextExperience: 0,
+                remodelShipId: 0,
+                remodelLevel: 0,
+                fuelPercent: 80,
+                ammoPercent: 75,
+                firepower: 90,
+                torpedo: 95,
+                antiAir: 88,
+                armor: 76,
+                equipment: const <BattleEquipmentDetails>[
+                  BattleEquipmentDetails(
+                    masterId: 1,
+                    name: '15.2cm連装砲改',
+                    iconId: 2,
+                    improvement: 10,
+                    proficiency: 0,
+                    extra: false,
+                  ),
+                ],
+              ),
+            ),
+            BattleShipSnapshot(
+              masterId: 2,
+              ownedShipId: 11,
+              name: '雪風改二',
+              side: BattleSide.friend,
+              fleetRole: BattleFleetRole.main,
+              position: 2,
+              initialHp: 38,
+              maxHp: 38,
+              currentHp: 38,
+              details: BattleShipDetails(
+                level: 99,
+                equipment: const <BattleEquipmentDetails>[],
+              ),
+            ),
+          ],
+          enemyMain: <BattleShipSnapshot>[
+            BattleShipSnapshot(
+              masterId: 1501,
+              name: '南方棲戦姫',
+              side: BattleSide.enemy,
+              fleetRole: BattleFleetRole.main,
+              position: 1,
+              initialHp: 300,
+              maxHp: 300,
+              currentHp: 20,
+              details: BattleShipDetails(
+                level: 1,
+                enemyVariant: 'Flagship',
+                equipment: null,
+              ),
+            ),
+          ],
+          rank: BattleRank.a,
+          status: LiveBattleStatus.forecast,
+          displayStage: BattleDisplayStage.navigation,
+          phaseLabel: '航向',
+          friendFormation: 14,
+          enemyFormation: 1,
+          engagement: 3,
+          enemyFleetName: '南方棲戦姫艦隊',
+          mvpPositions: const <int>[0],
+          dropShipMasterId: 184,
+          dropShipMasterIds: const <int>[184, 185],
+          dropItemId: 68,
+          dropItemName: '大発動艇',
+          rewardItems: const <BattleRewardItem>[
+            BattleRewardItem(
+              kind: BattleRewardKind.equipment,
+              id: 68,
+              count: 1,
+              name: '大発動艇',
+            ),
+          ],
+          resourceChanges: const <BattleResourceChange>[
+            BattleResourceChange(
+              type: GameResourceType.fuel,
+              amount: 50,
+              radarReduced: true,
+            ),
+          ],
+          airSuperiority: '优势',
+          landBaseRaid: const LandBaseRaidResult(
+            areaId: 6,
+            airSuperiority: '优势',
+            bases: <LandBaseRaidSnapshot>[
+              LandBaseRaidSnapshot(
+                baseId: 1,
+                name: '第1基地航空隊',
+                currentHp: 150,
+                maxHp: 200,
+                damage: 50,
+              ),
+            ],
+          ),
+          enemyPreviewShips: const <EnemyPreviewShip>[
+            EnemyPreviewShip(
+              masterId: 1501,
+              name: '南方棲戦姫',
+              fleetRole: BattleFleetRole.main,
+            ),
+          ],
+          enemyPreviewCombined: true,
+          lastFormation: 14,
+        );
+        final progress = SortieMapProgress(
+          mapAreaId: 5,
+          mapInfoNo: 3,
+          routeIds: const <int>[1, 7],
+          bossRouteId: 12,
+          isPartial: true,
+        );
+        final geometry = FcdMapGeometry(
+          routes: const <int, FcdMapRoute>{
+            1: FcdMapRoute(from: 'Start', to: 'A'),
+            7: FcdMapRoute(from: 'A', to: 'K'),
+            12: FcdMapRoute(from: 'K', to: 'Q'),
+          },
+          spots: const <String, FcdMapSpot>{
+            'Start': FcdMapSpot(x: 10, y: 20, type: 'start'),
+            'A': FcdMapSpot(x: 50, y: 40),
+            'K': FcdMapSpot(x: 90, y: 60),
+            'Q': FcdMapSpot(x: 140, y: 80, type: 'boss'),
+          },
+        );
+
+        final proj = BattleProjection.fromLiveBattle(
+          battle: battle,
+          isPredictionConfirmed: false,
+          sortieMapProgress: progress,
+          sortieMapGeometry: geometry,
+        );
+        final decoded = BattleProjection.fromJson(
+          DualScreenEnvelope.decodeBytes(
+            DualScreenEnvelope(
+              seq: 4,
+              kind: DualScreenMessageKind.battle,
+              masterVersion: 1,
+              scope: const DualScreenScope(memberId: 1, generation: 1),
+              sentAtMs: 1700000000000,
+              payload: proj.toJson(),
+            ).encodeBytes(),
+          ).payload,
+        );
+
+        final rtBattle = decoded.liveBattle!;
+        expect(
+          rtBattle.context.combinedFleetType,
+          CombinedFleetType.surfaceTaskForce,
+        );
+        expect(
+          rtBattle.friendMain[0].details?.equipment?.single.improvement,
+          10,
+        );
+        // Empty [] equipment vs null equipment must both preserve distinction.
+        expect(rtBattle.friendMain[1].details?.equipment, isEmpty);
+        expect(rtBattle.enemyMain[0].details?.equipment, isNull);
+        expect(rtBattle.enemyMain[0].details?.enemyVariant, 'Flagship');
+        expect(rtBattle.landBaseRaid?.bases.single.damage, 50);
+        expect(rtBattle.enemyPreviewShips?.single.masterId, 1501);
+        expect(rtBattle.enemyPreviewCombined, isTrue);
+        expect(rtBattle.lastFormation, 14);
+        expect(rtBattle.rewardItems.single.name, '大発動艇');
+        expect(rtBattle.resourceChanges.single.radarReduced, isTrue);
+        expect(rtBattle.dropShipMasterIds, <int>[184, 185]);
+        expect(decoded.sortieMapProgress?.routeIds, <int>[1, 7]);
+        expect(decoded.sortieMapProgress?.bossRouteId, 12);
+        expect(decoded.sortieMapProgress?.isPartial, isTrue);
+        expect(decoded.sortieMapGeometry?.spots['K']?.x, 90);
+        expect(decoded.sortieMapGeometry?.routes[7]?.to, 'K');
+
+        // Non-finite geometry coordinates must not crash jsonEncode.
+        final badGeometryProj = BattleProjection.fromLiveBattle(
+          battle: battle,
+          isPredictionConfirmed: true,
+          sortieMapProgress: progress,
+          sortieMapGeometry: FcdMapGeometry(
+            routes: const <int, FcdMapRoute>{},
+            spots: const <String, FcdMapSpot>{
+              'A': FcdMapSpot(x: double.nan, y: 10),
+            },
+          ),
+        );
+        final badDecoded = BattleProjection.fromJson(
+          DualScreenEnvelope.decodeBytes(
+            DualScreenEnvelope(
+              seq: 5,
+              kind: DualScreenMessageKind.battle,
+              masterVersion: 1,
+              scope: const DualScreenScope(memberId: 1, generation: 1),
+              sentAtMs: 1700000000000,
+              payload: badGeometryProj.toJson(),
+            ).encodeBytes(),
+          ).payload,
+        );
+        expect(badDecoded.sortieMapGeometry, isNull);
+      },
+    );
+
+    test(
+      'Idle BattleProjection retains sortieMapProgress and !isPredictionConfirmed, and rejects malformed liveBattle pairing',
+      () {
+        final idleWithMap = BattleProjection.fromLiveBattle(
+          battle: null,
+          isPredictionConfirmed: false,
+          sortieMapProgress: SortieMapProgress(
+            mapAreaId: 2,
+            mapInfoNo: 4,
+            routeIds: const <int>[3],
+          ),
+          sortieMapGeometry: FcdMapGeometry(
+            routes: const <int, FcdMapRoute>{
+              3: FcdMapRoute(from: 'Start', to: 'B'),
+            },
+            spots: const <String, FcdMapSpot>{
+              'Start': FcdMapSpot(x: 10, y: 10, type: 'start'),
+              'B': FcdMapSpot(x: 40, y: 20),
+            },
+          ),
+        );
+        final idleDecoded = BattleProjection.fromJson(idleWithMap.toJson());
+        expect(idleDecoded.hasBattle, isFalse);
+        expect(idleDecoded.isPredictionConfirmed, isFalse);
+        expect(idleDecoded.sortieMapProgress?.mapKey, '2-4');
+        expect(idleDecoded.sortieMapGeometry?.routes[3]?.to, 'B');
+        expect(idleDecoded.liveBattle, isNull);
+
+        expect(
+          () => BattleProjection.fromJson(const <String, Object?>{
+            'hasBattle': true,
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => BattleProjection.fromJson(<String, Object?>{
+            'hasBattle': false,
+            'liveBattle': const <String, Object?>{
+              'context': <String, Object?>{},
+            },
+          }),
+          throwsFormatException,
+        );
+      },
+    );
+
+    test(
+      'SettingsProjection round-trips battle prediction presentation settings and applies defaults when omitted',
+      () {
+        const settings = SettingsProjection(
+          battleShowLastFormationHint: false,
+          battleSectionOrder: <BattlePredictionSection>[
+            BattlePredictionSection.predictionResult,
+            BattlePredictionSection.sortieMap,
+            BattlePredictionSection.enemyPreview,
+          ],
+        );
+        final roundTrip = SettingsProjection.fromJson(settings.toJson());
+        expect(roundTrip.battleShowLastFormationHint, isFalse);
+        expect(roundTrip.battleSectionOrder, const <BattlePredictionSection>[
+          BattlePredictionSection.predictionResult,
+          BattlePredictionSection.sortieMap,
+          BattlePredictionSection.enemyPreview,
+        ]);
+
+        // Missing keys use defaults.
+        final legacyJson = settings.toJson()
+          ..remove('battleShowLastFormationHint')
+          ..remove('battleSectionOrder');
+        final legacySettings = SettingsProjection.fromJson(legacyJson);
+        expect(legacySettings.battleShowLastFormationHint, isTrue);
+        expect(
+          legacySettings.battleSectionOrder,
+          defaultBattlePredictionSectionOrder,
+        );
+      },
+    );
+
+    test(
+      'MasterProjection & AccountProjection round-trip new inventory, quest, export, and buildTime fields with omitted defaults',
+      () {
+        const masterState = GameState(
+          hasMasterData: true,
+          expansionSlotEquipmentTypeIds: <int>{23, 36},
+          expansionSlotSpecialRules: <int, ExpansionSlotSpecialRule>{
+            145: ExpansionSlotSpecialRule(
+              equipmentMasterId: 145,
+              shipMasterIds: <int>{529},
+              classTypeIds: <int>{12},
+              shipTypeIds: <int>{7},
+              minimumImprovement: 6,
+            ),
+          },
+          expansionSlotLimitsByShipId: <int, Set<int>>{
+            529: <int>{36},
+          },
+          hasEquipmentCompatibilityData: true,
+          masterShips: <int, MasterShip>{
+            529: MasterShip(
+              id: 529,
+              name: '大鷹改二',
+              reading: 'たいようかいに',
+              shipTypeId: 7,
+              sortNo: 329,
+              range: 1,
+              buildTimeMinutes: 180,
+              limitedEquipmentIdsByType: <int, Set<int>>{
+                7: <int>{19},
+              },
+            ),
+          },
+        );
+        final roundTripMaster = MasterProjection.fromJson(
+          DualScreenEnvelope.decodeBytes(
+            DualScreenEnvelope(
+              seq: 1,
+              kind: DualScreenMessageKind.master,
+              masterVersion: 2,
+              scope: const DualScreenScope(memberId: 1, generation: 1),
+              sentAtMs: 1,
+              payload: MasterProjection.fromGameState(masterState).toJson(),
+            ).encodeBytes(),
+          ).payload,
+        );
+        final rtShip = roundTripMaster.masterShips[529]!;
+        expect(rtShip.sortNo, 329);
+        expect(rtShip.buildTimeMinutes, 180);
+        expect(rtShip.range, 1);
+        expect(rtShip.limitedEquipmentIdsByType, <int, Set<int>>{
+          7: <int>{19},
+        });
+        expect(roundTripMaster.hasEquipmentCompatibilityData, isTrue);
+        expect(roundTripMaster.expansionSlotEquipmentTypeIds, <int>{23, 36});
+        expect(
+          roundTripMaster.expansionSlotSpecialRules[145]?.minimumImprovement,
+          6,
+        );
+        expect(roundTripMaster.expansionSlotLimitsByShipId[529], <int>{36});
+
+        // MasterProjection missing new compatibility fields.
+        final legacyMasterJson =
+            MasterProjection.fromGameState(masterState).toJson()
+              ..remove('expansionSlotEquipmentTypeIds')
+              ..remove('expansionSlotSpecialRules')
+              ..remove('expansionSlotLimitsByShipId')
+              ..remove('hasEquipmentCompatibilityData');
+        final legacyMaster = MasterProjection.fromJson(legacyMasterJson);
+        expect(legacyMaster.hasEquipmentCompatibilityData, isFalse);
+        expect(legacyMaster.expansionSlotSpecialRules, isEmpty);
+
+        const accountState = GameState(
+          memberId: 100,
+          hasPortData: true,
+          hasEquipmentInventory: false,
+          pendingExportShipIds: <int>{10, 20},
+          hasQuestData: true,
+          hasCompleteQuestData: true,
+          quests: <int, GameQuest>{
+            216: GameQuest(
+              id: 216,
+              title: '主力戦艦',
+              detail: 'd1',
+              category: 2,
+              type: 1,
+              state: 2,
+              progressFlag: 1,
+            ),
+          },
+          availableQuests: <int, GameQuest>{
+            303: GameQuest(
+              id: 303,
+              title: '演習勝利',
+              detail: 'd2',
+              category: 3,
+              type: 1,
+              state: 1,
+              progressFlag: 0,
+            ),
+          },
+        );
+        final catalog = QuestCatalog(const <QuestCatalogEntry>[
+          QuestCatalogEntry(
+            gameId: 216,
+            code: 'Bd2',
+            name: '主力戦艦',
+            description: 'd1',
+          ),
+          QuestCatalogEntry(
+            gameId: 303,
+            code: 'C2',
+            name: '演習勝利',
+            description: 'd2',
+          ),
+        ]);
+        final roundTripAccount = AccountProjection.fromJson(
+          DualScreenEnvelope.decodeBytes(
+            DualScreenEnvelope(
+              seq: 2,
+              kind: DualScreenMessageKind.account,
+              masterVersion: 2,
+              scope: const DualScreenScope(memberId: 100, generation: 1),
+              sentAtMs: 2,
+              payload: AccountProjection.fromSources(
+                state: accountState,
+                questCatalog: catalog,
+                anchorageRepairStartedAt: null,
+                nosakiSparkleStartedAt: null,
+                moraleRecoveryAnchors: const {},
+                senka: null,
+                rank: null,
+              ).toJson(),
+            ).encodeBytes(),
+          ).payload,
+        );
+        final rtGameState = roundTripAccount.toGameState(roundTripMaster);
+        expect(rtGameState.hasEquipmentInventory, isFalse);
+        expect(rtGameState.pendingExportShipIds, <int>{10, 20});
+        expect(rtGameState.canExportFleet, isFalse);
+        expect(rtGameState.hasCompleteQuestData, isTrue);
+        expect(rtGameState.availableQuests.keys, <int>{303});
+        expect(
+          roundTripAccount.questCatalogEntries.map((e) => e.code).toSet(),
+          <String>{'Bd2', 'C2'},
+        );
+
+        // AccountProjection missing new quest/export fields keeps safe defaults.
+        final legacyAccountJson =
+            AccountProjection.fromSources(
+                state: accountState,
+                questCatalog: catalog,
+                anchorageRepairStartedAt: null,
+                nosakiSparkleStartedAt: null,
+                moraleRecoveryAnchors: const {},
+                senka: null,
+                rank: null,
+              ).toJson()
+              ..remove('availableQuests')
+              ..remove('hasCompleteQuestData')
+              ..remove('hasEquipmentInventory')
+              ..remove('pendingExportShipIds');
+        final legacyAccount = AccountProjection.fromJson(legacyAccountJson);
+        expect(legacyAccount.hasEquipmentInventory, isTrue);
+        expect(legacyAccount.availableQuests, isEmpty);
+        expect(legacyAccount.hasCompleteQuestData, isFalse);
+      },
+    );
+
+    test(
+      'throws FormatException on wrong-typed nested projection fields instead of silently falling back',
+      () {
+        const masterState = GameState(
+          hasMasterData: true,
+          masterShips: <int, MasterShip>{
+            529: MasterShip(id: 529, name: '大鷹改二', shipTypeId: 7),
+          },
+        );
+        final baseMaster = MasterProjection.fromGameState(masterState).toJson();
+        expect(
+          () => MasterProjection.fromJson(<String, Object?>{
+            ...baseMaster,
+            'expansionSlotSpecialRules': 'bad',
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => MasterProjection.fromJson(<String, Object?>{
+            ...baseMaster,
+            'expansionSlotSpecialRules': <String, Object?>{'145': 'bad'},
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => MasterProjection.fromJson(<String, Object?>{
+            ...baseMaster,
+            'expansionSlotLimitsByShipId': const <Object?>[],
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => MasterProjection.fromJson(<String, Object?>{
+            ...baseMaster,
+            'expansionSlotEquipmentTypeIds': 'bad',
+          }),
+          throwsFormatException,
+        );
+        final badShipJson = MasterProjection.fromGameState(
+          masterState,
+        ).toJson();
+        final masterShipsMap = Map<String, Object?>.of(
+          badShipJson['masterShips']! as Map<String, Object?>,
+        );
+        masterShipsMap['529'] = <String, Object?>{
+          ...(masterShipsMap['529']! as Map<String, Object?>),
+          'limitedEquipmentIdsByType': const <Object?>[],
+        };
+        badShipJson['masterShips'] = masterShipsMap;
+        expect(
+          () => MasterProjection.fromJson(badShipJson),
+          throwsFormatException,
+        );
+
+        final baseAccount = AccountProjection.fromSources(
+          state: const GameState(memberId: 100, hasPortData: true),
+          questCatalog: null,
+          anchorageRepairStartedAt: null,
+          nosakiSparkleStartedAt: null,
+          moraleRecoveryAnchors: const {},
+          senka: null,
+          rank: null,
+        ).toJson();
+        expect(
+          () => AccountProjection.fromJson(<String, Object?>{
+            ...baseAccount,
+            'availableQuests': 'bad',
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => AccountProjection.fromJson(<String, Object?>{
+            ...baseAccount,
+            'memberMapInfos': const <String, Object?>{},
+          }),
+          throwsFormatException,
+        );
+        expect(
+          () => AccountProjection.fromJson(<String, Object?>{
+            ...baseAccount,
+            'pendingExportShipIds': 'bad',
+          }),
+          throwsFormatException,
+        );
+
+        final baseSettings = const SettingsProjection().toJson();
+        expect(
+          () => SettingsProjection.fromJson(<String, Object?>{
+            ...baseSettings,
+            'battleSectionOrder': 'bad',
+          }),
+          throwsFormatException,
         );
       },
     );

@@ -50,7 +50,7 @@ class LiveBattleCard extends StatefulWidget {
     this.onOpenDisplaySettings,
   });
 
-  final BattleController controller;
+  final BattleDisplaySource controller;
   final bool collapsed;
   final VoidCallback onToggleCollapse;
   final DamagePulseFilter damagePulseMode;

@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui';
 
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -18,6 +17,7 @@ import '../game_state/game_state.dart';
 import '../game_state/game_state_controller.dart';
 import '../quest/quest_catalog_controller.dart';
 import '../senka/senka_controller.dart';
+import '../settings/battle_prediction_settings.dart';
 import '../settings/layout_settings_controller.dart';
 import '../settings/module_display_settings.dart';
 import '../settings/safety_settings_controller.dart';
@@ -35,6 +35,7 @@ final class BottomStatePublisher {
     required this.gameStateController,
     required this.layoutSettingsController,
     required this.safetySettingsController,
+    this.battlePredictionSettingsController,
     this.accountSession,
     this.senkaController,
     this.moraleRecoveryTimerController,
@@ -58,6 +59,7 @@ final class BottomStatePublisher {
     // intentionally skips 7 setters per v1.3 §5.3).
     layoutSettingsController.addListener(_onSettingsChanged);
     safetySettingsController.addListener(_onSettingsChanged);
+    battlePredictionSettingsController?.addListener(_onSettingsChanged);
     subtitleCatalogController?.addListener(_onSubtitleCatalogChanged);
     audioController?.addListener(_onSettingsChanged);
 
@@ -76,6 +78,7 @@ final class BottomStatePublisher {
   final GameStateController gameStateController;
   final LayoutSettingsController layoutSettingsController;
   final SafetySettingsController safetySettingsController;
+  final BattlePredictionSettingsController? battlePredictionSettingsController;
   final AccountSession? accountSession;
   final SenkaController? senkaController;
   final MoraleRecoveryTimerController? moraleRecoveryTimerController;
@@ -150,12 +153,18 @@ final class BottomStatePublisher {
       _masterDirty = true;
     }
     _accountDirty = true;
+    if (battleController != null) {
+      _battleDirty = true;
+    }
     _scheduleFlush();
   }
 
   void _onAccountChanged() {
     if (_disposed) return;
     _accountDirty = true;
+    if (battleController != null) {
+      _battleDirty = true;
+    }
     _scheduleFlush();
   }
 
@@ -354,15 +363,22 @@ final class BottomStatePublisher {
       fleetDisplayFields: layoutSettingsController.fleetDisplayFields,
       fleetShipTypeLabelMode: layoutSettingsController.fleetShipTypeLabelMode,
       battleStatusEffects: safetySettingsController.battleStatusEffects,
+      battleShowLastFormationHint:
+          battlePredictionSettingsController?.lastFormationHintEnabled ?? true,
+      battleSectionOrder:
+          battlePredictionSettingsController?.sectionOrder ??
+          defaultBattlePredictionSectionOrder,
       moduleDisplayFields: <String, Set<String>>{
         for (final key in moduleDisplayOptions.keys)
           key: layoutSettingsController.moduleDisplayFields(key),
       },
       moduleShowLogo: <String, bool>{
+        'fleet': layoutSettingsController.moduleShowLogo('fleet'),
         for (final key in moduleDisplayOptions.keys)
           key: layoutSettingsController.moduleShowLogo(key),
       },
       moduleShowName: <String, bool>{
+        'fleet': layoutSettingsController.moduleShowName('fleet'),
         for (final key in moduleDisplayOptions.keys)
           key: layoutSettingsController.moduleShowName(key),
       },
@@ -401,7 +417,7 @@ final class BottomStatePublisher {
     if (_masterVersion == 0) _masterVersion = 1;
     final payload = MasterProjection.fromGameState(state).toJson();
     final fingerprint =
-        'mv:$_masterVersion:${state.masterShips.length}:${state.masterSlotItems.length}:${state.masterMissions.length}';
+        'mv:$_masterVersion:${state.masterShips.length}:${state.masterSlotItems.length}:${state.masterMissions.length}:compat:${state.hasEquipmentCompatibilityData}';
     if (!force && fingerprint == _lastMasterHash) return;
     _lastMasterHash = fingerprint;
 
@@ -458,12 +474,11 @@ final class BottomStatePublisher {
         (battle == null ||
             battle.displayStage == BattleDisplayStage.result ||
             battle.status == LiveBattleStatus.confirmed);
-    final locale = _parseLocale(layoutSettingsController.effectiveLocaleCode);
     final payload = BattleProjection.fromLiveBattle(
       battle: battle,
-      gameState: gameStateController.state,
       isPredictionConfirmed: confirmed,
-      locale: locale,
+      sortieMapProgress: battleController?.sortieMapProgress,
+      sortieMapGeometry: battleController?.sortieMapGeometry,
     ).toJson();
 
     final fingerprint = jsonEncode(payload);
@@ -534,6 +549,7 @@ final class BottomStatePublisher {
     dualScreenController.removeListener(_onDualScreenChanged);
     layoutSettingsController.removeListener(_onSettingsChanged);
     safetySettingsController.removeListener(_onSettingsChanged);
+    battlePredictionSettingsController?.removeListener(_onSettingsChanged);
     subtitleCatalogController?.removeListener(_onSubtitleCatalogChanged);
     audioController?.removeListener(_onSettingsChanged);
     gameStateController.removeListener(_onGameStateChanged);
@@ -545,11 +561,4 @@ final class BottomStatePublisher {
     sortieExperienceController?.removeListener(_onSortieExperienceChanged);
     moraleLookupController?.removeListener(_onMoraleLookupChanged);
   }
-}
-
-Locale _parseLocale(String tag) {
-  if (tag == 'zh_Hant' || tag == 'zh-Hant') {
-    return const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant');
-  }
-  return Locale(tag.split(RegExp(r'[-_]')).first);
 }

@@ -10,6 +10,7 @@ import '../fleet/construction_summary_card.dart';
 import '../fleet/expedition_summary_card.dart';
 import '../fleet/fleet_information_center.dart';
 import '../fleet/fleet_summary_card.dart';
+import '../fleet/fleet_ui_strings.dart';
 import '../fleet/land_base_summary_card.dart';
 import '../fleet/pre_sortie_check_summary.dart';
 import '../fleet/repair_summary_card.dart';
@@ -21,6 +22,7 @@ import '../layout/ui_scale.dart';
 import '../performance/second_tick_scope.dart';
 import '../quest/pinned_quests_summary.dart';
 import '../quest/quest_center_page.dart';
+import '../settings/battle_prediction_settings.dart';
 import '../settings/battle_status_effect_settings.dart';
 import '../settings/display_mode_store.dart';
 import '../settings/header_resource_settings.dart';
@@ -516,6 +518,18 @@ class _BottomWorkspaceState extends State<BottomWorkspace> {
                     () => _portPage = FleetInformationPage.construction,
                   ),
                 ),
+                if (_portPage == FleetInformationPage.fleet) ...[
+                  for (final fleet
+                      in widget.store.gameStateController.state.fleets) ...[
+                    const SizedBox(width: 6),
+                    _SubTabChip(
+                      key: Key('bottom-port-fleet-${fleet.id}'),
+                      label: fleet.name.isEmpty ? '#${fleet.id}' : fleet.name,
+                      selected: _portFleetId == fleet.id,
+                      onTap: () => setState(() => _portFleetId = fleet.id),
+                    ),
+                  ],
+                ],
                 if (_portPage == FleetInformationPage.expedition) ...[
                   const SizedBox(width: 10),
                   _SubTabChip(
@@ -535,6 +549,34 @@ class _BottomWorkspaceState extends State<BottomWorkspace> {
                         _portExpeditionMode == ExpeditionSummaryMode.check,
                     onTap: () => setState(
                       () => _portExpeditionMode = ExpeditionSummaryMode.check,
+                    ),
+                  ),
+                ],
+                if (_portPage == FleetInformationPage.repair) ...[
+                  const SizedBox(width: 10),
+                  _SubTabChip(
+                    key: const Key('bottom-port-repair-dock'),
+                    label: fleetText(context, FleetUiKeys.dockShort),
+                    selected: _portRepairMode == RepairCenterMode.dock,
+                    onTap: () =>
+                        setState(() => _portRepairMode = RepairCenterMode.dock),
+                  ),
+                  const SizedBox(width: 4),
+                  _SubTabChip(
+                    key: const Key('bottom-port-repair-anchorage'),
+                    label: fleetText(context, FleetUiKeys.anchorageShort),
+                    selected: _portRepairMode == RepairCenterMode.anchorage,
+                    onTap: () => setState(
+                      () => _portRepairMode = RepairCenterMode.anchorage,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  _SubTabChip(
+                    key: const Key('bottom-port-repair-nosaki'),
+                    label: fleetText(context, FleetUiKeys.nosakiShort),
+                    selected: _portRepairMode == RepairCenterMode.nosaki,
+                    onTap: () => setState(
+                      () => _portRepairMode = RepairCenterMode.nosaki,
                     ),
                   ),
                 ],
@@ -801,6 +843,18 @@ class _BottomWorkspaceState extends State<BottomWorkspace> {
                 onTap: () => setState(() => _inventoryShowShips = false),
               ),
               _SubTabChip(
+                key: const Key('bottom-records-tab-owned'),
+                label: l10n.inventoryOwned,
+                selected: _inventoryShowOwned,
+                onTap: () => setState(() => _inventoryShowOwned = true),
+              ),
+              _SubTabChip(
+                key: const Key('bottom-records-tab-unowned'),
+                label: l10n.inventoryUnowned,
+                selected: !_inventoryShowOwned,
+                onTap: () => setState(() => _inventoryShowOwned = false),
+              ),
+              _SubTabChip(
                 key: const Key('bottom-records-open-senka'),
                 label: l10n.dualScreenRecordsOpenSenka,
                 selected: false,
@@ -840,8 +894,12 @@ class _BottomWorkspaceState extends State<BottomWorkspace> {
       onToggleCollapse: () => _toggleCard('fleet'),
       onOpenFleet: (fleetId) =>
           _openPortPage(FleetInformationPage.fleet, fleetId: fleetId),
-      damagePulseFilter: s.battleStatusEffects.damagePulseFilter,
-      moraleSparkleMode: s.battleStatusEffects.moraleSparkleMode,
+      damagePulseFilter: s.battleStatusEffects.pulseFilterFor(
+        BattleEffectSurface.fleet,
+      ),
+      moraleSparkleMode: s.battleStatusEffects.sparkleModeFor(
+        BattleEffectSurface.fleet,
+      ),
       moraleRecoveryTimerController: widget.store.moraleRecoveryTimerController,
       visible: s.fleetDisplayFields.difference(const {'portrait'}),
       shipTypeLabelMode: s.fleetShipTypeLabelMode,
@@ -868,10 +926,22 @@ class _BottomWorkspaceState extends State<BottomWorkspace> {
 
   Widget _buildBattleCard() {
     final s = widget.store.settings;
+    final battleFields =
+        s.moduleDisplayFields['battle'] ??
+        const <String>{'sortieMap', 'enemyPreview', 'predictionResult'};
     return BottomBattleCard(
-      battle: widget.store.battle,
+      controller: widget.store.battleController,
       collapsed: _collapsedCards.contains('battle'),
       onToggleCollapse: () => _toggleCard('battle'),
+      damagePulseMode: s.battleStatusEffects.pulseFilterFor(
+        BattleEffectSurface.prediction,
+      ),
+      showLastFormationHint: s.battleShowLastFormationHint,
+      sectionOrder: s.battleSectionOrder,
+      visibleSections: [
+        for (final section in BattlePredictionSection.values)
+          if (battleFields.contains(section.name)) section,
+      ],
       showLogo: s.moduleShowLogo['battle'] ?? true,
       showTitle: s.moduleShowName['battle'] ?? true,
     );
@@ -962,15 +1032,17 @@ class _BottomWorkspaceState extends State<BottomWorkspace> {
       children: [
         LandBaseSummaryCard(
           controller: widget.store.gameStateController,
-          collapsed: _collapsedCards.contains('landBase'),
-          onToggleCollapse: () => _toggleCard('landBase'),
-          damagePulseMode: s.battleStatusEffects.damagePulseFilter,
+          collapsed: _collapsedCards.contains('land_base'),
+          onToggleCollapse: () => _toggleCard('land_base'),
+          damagePulseMode: s.battleStatusEffects.pulseFilterFor(
+            BattleEffectSurface.fleet,
+          ),
           visible:
-              (s.moduleDisplayFields['landBase'] ??
+              (s.moduleDisplayFields['land_base'] ??
                       const {'bars', 'airPower', 'range'})
                   .difference(const {'portrait'}),
-          showLogo: s.moduleShowLogo['landBase'] ?? true,
-          showTitle: s.moduleShowName['landBase'] ?? true,
+          showLogo: s.moduleShowLogo['land_base'] ?? true,
+          showTitle: s.moduleShowName['land_base'] ?? true,
           onOpenDisplaySettings: null,
         ),
         const SizedBox(height: 8),

@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yahagi_kancolle_browser/src/battle/battle_models.dart';
+import 'package:yahagi_kancolle_browser/src/battle/fcd_map_geometry.dart';
+import 'package:yahagi_kancolle_browser/src/battle/sortie_map_progress.dart';
 import 'package:yahagi_kancolle_browser/src/dualscreen/bottom_state_projection.dart';
 import 'package:yahagi_kancolle_browser/src/dualscreen/bottom_state_store.dart';
 import 'package:yahagi_kancolle_browser/src/dualscreen/dual_screen_port.dart';
@@ -520,6 +523,231 @@ void main() {
           isTrue,
         );
         expect(store.moraleLookup.teams, isEmpty);
+      },
+    );
+
+    test(
+      'updates battleController with LiveBattle, sortieMapProgress, and sortieMapGeometry and resets on member switch',
+      () {
+        final store = BottomStateStore(stateTransport: _NoOpMessageTransport());
+        addTearDown(store.dispose);
+
+        expect(
+          store.applyEnvelope(
+            DualScreenEnvelope(
+              seq: 1,
+              kind: DualScreenMessageKind.account,
+              masterVersion: 0,
+              scope: const DualScreenScope(memberId: 10, generation: 1),
+              sentAtMs: 100,
+              payload: AccountProjection.fromSources(
+                state: const GameState(memberId: 10, hasPortData: true),
+                questCatalog: null,
+                anchorageRepairStartedAt: null,
+                nosakiSparkleStartedAt: null,
+                moraleRecoveryAnchors: const {},
+                senka: null,
+                rank: null,
+              ).toJson(),
+            ),
+          ),
+          isTrue,
+        );
+
+        const battle = LiveBattle(
+          context: BattleContext(
+            mapAreaId: 5,
+            mapInfoNo: 3,
+            node: 7,
+            nodeDisplayLabel: 'K',
+          ),
+          friendMain: <BattleShipSnapshot>[
+            BattleShipSnapshot(
+              masterId: 1,
+              name: '矢矧改二乙',
+              side: BattleSide.friend,
+              fleetRole: BattleFleetRole.main,
+              position: 0,
+              initialHp: 56,
+              maxHp: 56,
+              currentHp: 50,
+            ),
+          ],
+        );
+        final progress = SortieMapProgress(
+          mapAreaId: 5,
+          mapInfoNo: 3,
+          routeIds: const <int>[7],
+        );
+        final geometry = FcdMapGeometry(
+          routes: const <int, FcdMapRoute>{7: FcdMapRoute(from: 'A', to: 'K')},
+          spots: const <String, FcdMapSpot>{
+            'A': FcdMapSpot(x: 10, y: 10),
+            'K': FcdMapSpot(x: 60, y: 40),
+          },
+        );
+
+        expect(
+          store.applyEnvelope(
+            DualScreenEnvelope(
+              seq: 2,
+              kind: DualScreenMessageKind.battle,
+              masterVersion: 0,
+              scope: const DualScreenScope(memberId: 10, generation: 1),
+              sentAtMs: 120,
+              payload: BattleProjection.fromLiveBattle(
+                battle: battle,
+                isPredictionConfirmed: false,
+                sortieMapProgress: progress,
+                sortieMapGeometry: geometry,
+              ).toJson(),
+            ),
+          ),
+          isTrue,
+        );
+
+        expect(store.battleController.current?.context.forecastNodeLabel, 'K');
+        expect(store.battleController.sortieMapProgress?.mapKey, '5-3');
+        expect(store.battleController.sortieMapGeometry?.routes[7]?.to, 'K');
+        expect(store.battleController.isPredictionConfirmed, isFalse);
+
+        // Switching member clears battleController.
+        expect(
+          store.applyEnvelope(
+            DualScreenEnvelope(
+              seq: 3,
+              kind: DualScreenMessageKind.account,
+              masterVersion: 0,
+              scope: const DualScreenScope(memberId: 20, generation: 2),
+              sentAtMs: 130,
+              payload: AccountProjection.fromSources(
+                state: const GameState(memberId: 20, hasPortData: true),
+                questCatalog: null,
+                anchorageRepairStartedAt: null,
+                nosakiSparkleStartedAt: null,
+                moraleRecoveryAnchors: const {},
+                senka: null,
+                rank: null,
+              ).toJson(),
+            ),
+          ),
+          isTrue,
+        );
+        expect(store.battleController.current, isNull);
+        expect(store.battleController.sortieMapProgress, isNull);
+        expect(store.battleController.sortieMapGeometry, isNull);
+        expect(store.battleController.isPredictionConfirmed, isTrue);
+      },
+    );
+
+    test(
+      'sets lastDecodeError and retains previous valid master and battle state on strict FormatException failures',
+      () {
+        final store = BottomStateStore(stateTransport: _NoOpMessageTransport());
+        addTearDown(store.dispose);
+
+        const validMaster = MasterProjection(
+          masterShips: <int, MasterShip>{
+            1: MasterShip(id: 1, name: '矢矧改二乙', shipTypeId: 3),
+          },
+          masterShipTypes: <int, MasterShipType>{},
+          masterSlotItems: <int, MasterSlotItem>{},
+          masterSlotItemTypes: <int, String>{},
+          masterMissions: <int, MasterMission>{},
+          masterMapInfos: <int, MasterMapInfo>{},
+          masterMapAreas: <int, String>{},
+        );
+        expect(
+          store.applyWireBytes(
+            DualScreenEnvelope(
+              seq: 1,
+              kind: DualScreenMessageKind.master,
+              masterVersion: 1,
+              scope: const DualScreenScope(memberId: 10, generation: 1),
+              sentAtMs: 100,
+              payload: validMaster.toJson(),
+            ).encodeBytes(),
+          ),
+          isTrue,
+        );
+        expect(store.lastDecodeError, isNull);
+
+        const validBattle = LiveBattle(
+          context: BattleContext(
+            mapAreaId: 5,
+            mapInfoNo: 3,
+            node: 7,
+            deckId: 1,
+            nodeDisplayLabel: 'K',
+          ),
+          displayStage: BattleDisplayStage.battle,
+          status: LiveBattleStatus.forecast,
+          friendMain: <BattleShipSnapshot>[
+            BattleShipSnapshot(
+              masterId: 1,
+              name: '矢矧改二乙',
+              side: BattleSide.friend,
+              fleetRole: BattleFleetRole.main,
+              position: 1,
+              initialHp: 56,
+              maxHp: 56,
+              currentHp: 50,
+            ),
+          ],
+        );
+        expect(
+          store.applyWireBytes(
+            DualScreenEnvelope(
+              seq: 2,
+              kind: DualScreenMessageKind.battle,
+              masterVersion: 1,
+              scope: const DualScreenScope(memberId: 10, generation: 1),
+              sentAtMs: 110,
+              payload: BattleProjection.fromLiveBattle(
+                battle: validBattle,
+                isPredictionConfirmed: true,
+              ).toJson(),
+            ).encodeBytes(),
+          ),
+          isTrue,
+        );
+
+        // Wrong-typed nested MasterProjection field fails strictly without overwriting valid master data.
+        expect(
+          store.applyWireBytes(
+            DualScreenEnvelope(
+              seq: 3,
+              kind: DualScreenMessageKind.master,
+              masterVersion: 2,
+              scope: const DualScreenScope(memberId: 10, generation: 1),
+              sentAtMs: 120,
+              payload: <String, Object?>{
+                ...validMaster.toJson(),
+                'expansionSlotSpecialRules': 'corrupted',
+              },
+            ).encodeBytes(),
+          ),
+          isFalse,
+        );
+        expect(store.lastDecodeError, isA<FormatException>());
+        expect(store.gameStateController.state.masterShips[1]?.name, '矢矧改二乙');
+
+        // Malformed battle payload (hasBattle: true without liveBattle) fails strictly and keeps valid battle.
+        expect(
+          store.applyWireBytes(
+            const DualScreenEnvelope(
+              seq: 4,
+              kind: DualScreenMessageKind.battle,
+              masterVersion: 1,
+              scope: DualScreenScope(memberId: 10, generation: 1),
+              sentAtMs: 130,
+              payload: <String, Object?>{'hasBattle': true},
+            ).encodeBytes(),
+          ),
+          isFalse,
+        );
+        expect(store.lastDecodeError, isA<FormatException>());
+        expect(store.battleController.current?.context.forecastNodeLabel, 'K');
       },
     );
   });

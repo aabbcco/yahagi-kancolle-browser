@@ -977,6 +977,7 @@ Future<void> main() async {
     gameStateController: gameStateController,
     layoutSettingsController: layoutSettingsController,
     safetySettingsController: safetySettingsController,
+    battlePredictionSettingsController: battlePredictionSettingsController,
     accountSession: accountSession,
     senkaController: senkaController,
     moraleRecoveryTimerController:

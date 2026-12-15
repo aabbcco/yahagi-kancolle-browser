@@ -23,6 +23,7 @@ import '../toolbox/sortie_map_query/enemy_catalog_controller.dart';
 import 'bottom_aux_stores.dart';
 import 'bottom_quest_catalog.dart';
 import 'bottom_state_projection.dart';
+import 'display_only_battle_controller.dart';
 import 'display_only_game_state_controller.dart';
 import 'dual_screen_port.dart';
 import 'in_memory_expedition_selection_store.dart';
@@ -48,6 +49,9 @@ final class BottomStateStore extends ChangeNotifier {
     gameStateController = DisplayOnlyGameStateController(
       accountSession: accountSession,
     );
+    battleController = DisplayOnlyBattleController(
+      gameState: () => gameStateController.state,
+    );
     moraleRecoveryTimerController = MoraleRecoveryTimerController();
     questCatalogController = createReadOnlyQuestCatalogController();
     expeditionSelectionStore = InMemoryExpeditionSelectionStore(
@@ -68,6 +72,7 @@ final class BottomStateStore extends ChangeNotifier {
 
   late final AccountSession accountSession;
   late final DisplayOnlyGameStateController gameStateController;
+  late final DisplayOnlyBattleController battleController;
   late final MoraleRecoveryTimerController moraleRecoveryTimerController;
   late final QuestCatalogController questCatalogController;
   late final InMemoryExpeditionSelectionStore expeditionSelectionStore;
@@ -233,6 +238,7 @@ final class BottomStateStore extends ChangeNotifier {
           _lastSeq = envelope.seq;
           _lastDecodeError = null;
           _battle = battle;
+          battleController.replaceProjection(battle);
           notifyListeners();
           return true;
 
@@ -291,12 +297,14 @@ final class BottomStateStore extends ChangeNotifier {
           scope.generation != _currentGeneration) {
         accountSession.reset();
         _battle = BattleProjection.empty;
+        battleController.replaceProjection(_battle);
         _sortieExperience = SortieExperienceProjection.empty;
         _moraleLookup = MoraleLookupProjection.empty;
       }
     } else if (prevMember != scope.memberId) {
       accountSession.selectMember(scope.memberId);
       _battle = BattleProjection.empty;
+      battleController.replaceProjection(_battle);
       _sortieExperience = SortieExperienceProjection.empty;
       _moraleLookup = MoraleLookupProjection.empty;
     }
@@ -308,6 +316,7 @@ final class BottomStateStore extends ChangeNotifier {
     final master = _master;
     if (account == null && master == null) {
       gameStateController.replaceProjectedState(GameState.empty);
+      battleController.notifyGameStateChanged();
       return;
     }
     final nextState = account != null
@@ -328,6 +337,10 @@ final class BottomStateStore extends ChangeNotifier {
             masterShipTypes: master.masterShipTypes,
             masterSlotItems: master.masterSlotItems,
             masterSlotItemTypes: master.masterSlotItemTypes,
+            expansionSlotEquipmentTypeIds: master.expansionSlotEquipmentTypeIds,
+            expansionSlotSpecialRules: master.expansionSlotSpecialRules,
+            expansionSlotLimitsByShipId: master.expansionSlotLimitsByShipId,
+            hasEquipmentCompatibilityData: master.hasEquipmentCompatibilityData,
             masterMissions: master.masterMissions,
             masterMapInfos: master.masterMapInfos,
             masterMapAreas: master.masterMapAreas,
@@ -338,6 +351,7 @@ final class BottomStateStore extends ChangeNotifier {
       anchorageRepairStartedAt: account?.anchorageRepairStartedAt,
       nosakiSparkleStartedAt: account?.nosakiSparkleStartedAt,
     );
+    battleController.notifyGameStateChanged();
   }
 
   Future<void> _syncAssets(SettingsProjection settings) async {
@@ -398,6 +412,7 @@ final class BottomStateStore extends ChangeNotifier {
     _stateTransport.setHandler(null);
     _enemyCatalogController?.dispose();
     _improvementPlannerController?.dispose();
+    battleController.dispose();
     gameStateController.dispose();
     questCatalogController.dispose();
     super.dispose();
