@@ -153,30 +153,45 @@ void main() {
     },
   );
 
-  testWidgets('hidden tab keeps observing real downloads through completion', (
-    tester,
-  ) async {
-    final port = _Port()..snapshot = _snapshot(state: 'downloading');
-    final controller = GameResourceCacheController(store: _Store(), port: port);
-    final tab = ValueNotifier(0);
-    addTearDown(controller.dispose);
-    addTearDown(tab.dispose);
-    await controller.initialize();
-    await tester.pumpWidget(_host(controller, tab));
-    tab.value = 1;
-    await tester.pump();
-    final before = port.reads;
-    await tester.pump(const Duration(seconds: 1));
-    expect(port.reads, before + 1);
-    port.snapshot = _snapshot(state: 'complete', bytes: 1000000000);
-    await tester.pump(const Duration(seconds: 1));
-    expect(controller.status.state, GameResourceCacheState.complete);
-    final completedReads = port.reads;
-    await tester.pump(const Duration(seconds: 3));
-    expect(port.reads, completedReads);
-    expect(port.actions, 0);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  testWidgets(
+    'hidden tab stops polling during real downloads and refreshes on show',
+    (tester) async {
+      final port = _Port()..snapshot = _snapshot(state: 'downloading');
+      final controller = GameResourceCacheController(
+        store: _Store(),
+        port: port,
+      );
+      final tab = ValueNotifier(0);
+      addTearDown(controller.dispose);
+      addTearDown(tab.dispose);
+      await controller.initialize();
+      await tester.pumpWidget(_host(controller, tab));
+      tab.value = 1;
+      await tester.pump();
+      final hiddenReads = port.reads;
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(port.reads, hiddenReads);
+      port.snapshot = _snapshot(state: 'complete', bytes: 1000000000);
+      await tester.pump(const Duration(seconds: 1));
+      expect(port.reads, hiddenReads);
+      expect(controller.status.state, GameResourceCacheState.downloading);
+      tab.value = 0;
+      await tester.pump();
+      await tester.pump();
+      expect(controller.status.state, GameResourceCacheState.complete);
+      expect(find.text('已缓存 1.00 GB'), findsOneWidget);
+      expect(port.reads, hiddenReads + 1);
+      tab.value = 1;
+      await tester.pump();
+      final completedReads = port.reads;
+      await tester.pump(const Duration(seconds: 3));
+      expect(port.reads, completedReads);
+      expect(port.actions, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('first background mount stays idle and unregisters on removal', (
     tester,
