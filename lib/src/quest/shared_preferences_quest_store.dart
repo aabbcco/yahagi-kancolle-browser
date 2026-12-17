@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../game_state/game_state.dart';
 import '../game_state/quest_text_normalizer.dart';
+import '../settings/preference_value.dart';
 import 'quest_store.dart';
 import '../account/account_session.dart';
 
@@ -25,7 +26,7 @@ class SharedPreferencesQuestStore implements AccountQuestStore {
     final memberId = _memberId;
     if (memberId <= 0) return {};
     final prefs = await SharedPreferences.getInstance();
-    final jsonStr = prefs.getString(_keyQuests(memberId));
+    final jsonStr = prefs.readValue<String>(_keyQuests(memberId));
     if (jsonStr == null) {
       return const <int, GameQuest>{};
     }
@@ -47,9 +48,7 @@ class SharedPreferencesQuestStore implements AccountQuestStore {
             type: item['type'] as int,
             state: state,
             progressFlag: item['progressFlag'] as int,
-            materials:
-                (item['materials'] as List<dynamic>?)?.cast<int>() ??
-                const <int>[0, 0, 0, 0],
+            materials: GameQuest.cachedMaterials(item['materials']),
             progressCurrent: progressCurrent,
             progressRequired: progressRequired,
             localCompletionVerified: _completionVerification(
@@ -102,7 +101,9 @@ class SharedPreferencesQuestStore implements AccountQuestStore {
     final memberId = _memberId;
     if (memberId <= 0) return;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyQuests(memberId));
+    if (!await prefs.remove(_keyQuests(memberId))) {
+      throw StateError('Quest cache removal failed');
+    }
   }
 
   static int? _int(Object? value) {

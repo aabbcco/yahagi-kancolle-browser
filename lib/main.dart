@@ -17,7 +17,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 
 import 'src/battle/battle_controller.dart';
-import 'src/battle/battle_models.dart';
 import 'src/battle/battle_damage_alert.dart';
 import 'src/battle/fcd_map_controller.dart';
 import 'src/battle/fcd_map_store.dart';
@@ -606,6 +605,7 @@ Future<void> main() async {
     accountSession: accountSession,
     gameState: () => gameStateController.state,
     waitForGameState: () => gameStateController.idle,
+    didApplyPort: gameStateController.didApplyPort,
     onFriendlyHpUpdated: gameStateController.applyFriendlyBattleHp,
     onDamageControlConsumed: gameStateController.applyDamageControlConsumption,
     onFleetBattleDisplayStarted: gameStateController.beginFleetBattleDisplay,
@@ -1677,17 +1677,7 @@ class YahagiApp extends StatelessWidget {
               return false;
             }
             if (!isPostBattleSafetyEvent(event)) return true;
-            final battle = battleController.current;
-            final combat = state.combatState;
-            return battle != null &&
-                battleController.lastError == null &&
-                battle.displayStage == BattleDisplayStage.result &&
-                !battle.context.practice &&
-                combat.isActive &&
-                battle.context.deckId == combat.sortieFleetId &&
-                battle.context.mapAreaId == combat.mapArea &&
-                battle.context.mapInfoNo == combat.mapInfo &&
-                battle.context.node == combat.currentNode;
+            return battleController.matchesPostBattleWarning(event, state);
           },
           safetySettingsController: safetySettingsController,
           damageControlStateTrusted: () =>
@@ -2943,16 +2933,24 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
               : 0) -
           shellHeaderHeight,
     );
+    // A near-square window can become wide once the header is removed.
+    // Keep that split when moving the rail out of the information panel:
+    // subtracting the rail width must not flip the layout a second time.
+    final keepSideBySide =
+        !menuHorizontal &&
+        !hd &&
+        usesVerticalWorkspace(windowSize, screenDisplayMode) &&
+        !usesVerticalWorkspace(
+          Size(windowSize.width, minimalShellWorkspace.height),
+          screenDisplayMode,
+        );
     final minimalGameLayout = usesMinimalShell(
       size: uiSize,
-      isLandscape: !usesVerticalWorkspace(
-        minimalShellWorkspace,
-        screenDisplayMode,
-      ),
+      isLandscape:
+          keepSideBySide ||
+          !usesVerticalWorkspace(minimalShellWorkspace, screenDisplayMode),
       hd: hd,
     );
-    // 极简横排工作区的导航始终在顶栏下方、游戏和信息栏旁边。
-    final minimalSideNavigation = minimalGameLayout && !menuHorizontal;
 
     Widget buildWorkspaceNavigation(
       int completedCount, {
@@ -2987,7 +2985,16 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
       visible: !_gameFullscreen,
       maintainState: true,
       maintainFocusability: true,
-      child: buildWorkspaceNavigation(completedCount, atScreenBottom: !menuTop),
+      // Keep the list semantics local while the position dropdown closes
+      // and the navigation switches between horizontal and vertical layouts.
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        child: buildWorkspaceNavigation(
+          completedCount,
+          atScreenBottom: !menuTop,
+        ),
+      ),
     );
 
     Widget buildHeaderToolbar() => AnimatedBuilder(
@@ -3028,12 +3035,10 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
 
     final panelAlignedNavigation =
         _workspaceIndex == 0 &&
-        // Keep navigation beside both panels when the remaining workspace is
-        // side by side, even if the whole window crosses the portrait cutoff.
-        !minimalSideNavigation &&
         (menuTop ||
             (!menuHorizontal &&
                 !hdWindow &&
+                !keepSideBySide &&
                 usesVerticalWorkspace(windowSize, screenDisplayMode)));
 
     final shell = Scaffold(
@@ -3590,6 +3595,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                               : null;
                                           final isLandscape =
                                               hdGeometry != null ||
+                                              keepSideBySide ||
                                               !usesVerticalWorkspace(
                                                 Size(
                                                   constraints.maxWidth,

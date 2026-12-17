@@ -66,6 +66,7 @@ import 'package:yahagi_kancolle_browser/src/fleet/land_base_summary_card.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/repair_summary_card.dart';
 import 'package:yahagi_kancolle_browser/src/logbook/logbook_page.dart';
 import 'package:yahagi_kancolle_browser/src/prototype_status_controller.dart';
+import 'package:yahagi_kancolle_browser/src/toolbox/morale_lookup_controller.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/toolbox_page.dart';
 import 'package:yahagi_kancolle_browser/src/development/development_repository.dart';
 import 'package:yahagi_kancolle_browser/src/development/equipment_development_page.dart';
@@ -92,6 +93,7 @@ Future<LayoutSettingsController> _pumpMinimalShell(
   Widget? gameSurface,
   _NoopBrowserPort? browserPort,
   GameStateController? gameState,
+  bool withMorale = false,
   GameToolbarController? toolbarController,
   TopNoticeController? headerNoticeController,
   LayoutSettingsStore? layoutStore,
@@ -110,8 +112,27 @@ Future<LayoutSettingsController> _pumpMinimalShell(
   );
   await layout.setUiDisplaySize(uiSize);
   if (localeCode != null) await layout.setLocaleCode(localeCode);
-  final gameStateController = gameState ?? GameStateController();
+  final session = withMorale
+      ? gameState?.accountSession ?? AccountSession()
+      : null;
+  if (session != null && gameState?.accountSession == null) {
+    addTearDown(session.dispose);
+  }
+  final gameStateController =
+      gameState ?? GameStateController(accountSession: session);
   addTearDown(gameStateController.dispose);
+  MoraleLookupController? morale;
+  if (session != null) {
+    morale = MoraleLookupController(
+      accountSession: session,
+      stateProvider: () => gameStateController.state,
+      waitForGameState: () => gameStateController.idle,
+      appliedPath: () => gameStateController.lastUpdatedPath,
+      onRecovery: (_) {},
+      onClearTeam: (_) {},
+    );
+    addTearDown(morale.dispose);
+  }
   await tester.pumpWidget(
     YahagiApp(
       layoutSettingsController: layout,
@@ -138,6 +159,7 @@ Future<LayoutSettingsController> _pumpMinimalShell(
       ),
       gameCaptureController: GameCaptureController(),
       gameStateController: gameStateController,
+      moraleLookupController: morale,
       improvementPlannerController: improvementController,
       senkaController: senkaController,
       battleController: BattleController(
@@ -460,6 +482,7 @@ void main() {
           size: const Size(1200, 800),
           uiSize: uiSize,
           layoutStore: SharedPreferencesLayoutSettingsStore(),
+          withMorale: true,
           gameSurface: _LifecycleProbe(
             key: const Key('strict-hd-tabs-live-game'),
             onDispose: () => disposals++,
@@ -730,12 +753,48 @@ void main() {
   }
 
   testWidgets(
+    'strict briefing omits unavailable modules but keeps their saved positions',
+    (tester) async {
+      final store = _MemoryLayoutSettingsStore();
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+        layoutStore: store,
+      );
+      addTearDown(layout.dispose);
+      const order = ['morale_brief', 'fleet', 'sortie_experience', 'battle'];
+      await layout.setDashboardCardOrder(order);
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+      await tester.pumpAndSettle();
+      final tabs = find.byKey(const Key('dashboard-tabs'));
+      expect(tester.widget<DashboardTabs>(tabs).tabs.map((tab) => tab.id), [
+        'fleet',
+        'battle',
+      ]);
+      await _longPressBriefingTab(tester, 'fleet');
+      for (final id in ['morale_brief', 'sortie_experience']) {
+        expect(find.byKey(Key('dashboard-visibility-$id')), findsNothing);
+      }
+      await tester.tap(find.byKey(const Key('dashboard-visibility-fleet')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dashboard-edit-done')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<DashboardTabs>(tabs).tabs.single.id, 'battle');
+      expect(layout.dashboardCardOrder, order);
+      expect(await store.loadDashboardCardOrder(), order);
+      expect(await store.loadDashboardCardHidden(), ['fleet']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'strict briefing all hidden restores modules without resetting mode or game',
     (tester) async {
       var disposals = 0;
       final layout = await _pumpMinimalShell(
         tester,
         size: const Size(1200, 700),
+        withMorale: true,
         gameSurface: _LifecycleProbe(
           key: const Key('strict-empty-tabs-game'),
           onDispose: () => disposals++,
@@ -6807,6 +6866,120 @@ void main() {
       }
     });
   });
+
+  for (final size in [UiDisplaySize.normal, UiDisplaySize.minimal]) {
+    testWidgets(
+      'menu position dropdown keeps navigation semantics and selection in $size',
+      (tester) async {
+        final layout = await _pumpMinimalShell(
+          tester,
+          size: const Size(1060, 600),
+          uiSize: size,
+          localeCode: 'zh',
+        );
+        addTearDown(layout.dispose);
+        final order = [
+          'game',
+          'settings',
+          ...layout.workspaceMenuOrder.where(
+            (id) => id != 'settings' && id != 'game',
+          ),
+        ];
+        await layout.setWorkspaceMenuOrder(order);
+        await tester.pumpAndSettle();
+        final nav = find.byKey(const Key('workspace-navigation-list'));
+        final game = find.byKey(const Key('workspace-nav-game'));
+        final settings = find.byKey(const Key('workspace-nav-settings'));
+        final field = find.descendant(
+          of: find.byKey(const Key('settings-workspace-menu-position')),
+          matching: find.byType(DropdownButton<String>),
+        );
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('settings-tab-0')));
+        await tester.pumpAndSettle();
+        final gameLabel = tester.getSemantics(game).label;
+        final settingsLabel = tester.getSemantics(settings).label;
+        expect(gameLabel, isNotEmpty);
+        expect(settingsLabel, isNotEmpty);
+        expect(settingsLabel, isNot(gameLabel));
+        for (final (value, label, axis) in [
+          ('top', '上', Axis.horizontal),
+          ('bottom', '下', Axis.horizontal),
+          ('right', '右', Axis.vertical),
+          ('left', '左', Axis.vertical),
+        ]) {
+          await tester.ensureVisible(field);
+          await tester.pumpAndSettle();
+          await tester.tap(field);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(label).last);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(layout.workspaceMenuPosition, value);
+          expect(layout.workspaceMenuOrder, order);
+          expect(tester.widget<DropdownButton<String>>(field).value, value);
+          expect(tester.widget<ReorderableListView>(nav).scrollDirection, axis);
+          expect(tester.getSemantics(game).label, gameLabel);
+          expect(tester.getSemantics(settings).label, settingsLabel);
+        }
+        await tester.tap(game);
+        await tester.pumpAndSettle();
+        expect(field, findsNothing);
+        expect(
+          find.byKey(const Key('workspace-information-panel')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final size in UiDisplaySize.values) {
+    testWidgets('side menu at the near square boundary stays usable in $size', (
+      tester,
+    ) async {
+      const probe = Key('near-square-game');
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 900),
+        uiSize: size,
+        gameSurface: const ColoredBox(key: probe, color: Colors.black),
+      );
+      addTearDown(layout.dispose);
+      await layout.setWorkspaceMenuOrder([
+        'game',
+        'settings',
+        ...layout.workspaceMenuOrder.where(
+          (id) => id != 'settings' && id != 'game',
+        ),
+      ]);
+      await layout.setAutoZoom(false);
+      await layout.setGameAreaRatio(0.75);
+      await tester.pumpAndSettle();
+      final original = tester.element(find.byKey(probe));
+      final menu = find.byKey(const Key('workspace-navigation-list'));
+      final game = find.byKey(const Key('workspace-nav-game'));
+      final settings = find.byKey(const Key('workspace-nav-settings'));
+      for (final side in ['left', 'right']) {
+        await layout.setWorkspaceMenuPosition(side);
+        await tester.pumpAndSettle();
+        final rail = tester.getRect(menu);
+        expect(rail.height, greaterThan(100));
+        expect(rail.bottom, lessThanOrEqualTo(900));
+        expect(rail.overlaps(tester.getRect(find.byKey(probe))), isFalse);
+        expect(settings.hitTestable(), findsOneWidget);
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('settings-tab-1')), findsOneWidget);
+        expect(game.hitTestable(), findsOneWidget);
+        await tester.tap(game);
+        await tester.pumpAndSettle();
+        expect(tester.element(find.byKey(probe)), same(original));
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
 }
 
 class _LayoutAuditStateReducer extends GameStateReducer {

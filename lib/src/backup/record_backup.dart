@@ -46,8 +46,10 @@ final class SharedPreferencesRecordBackupEnabledStore
   static const key = 'record_backup_enabled';
 
   @override
+  // Unexpected storage types are not an opt-in. Startup must still examine
+  // restore journals, even when automatic backup is disabled.
   Future<bool> load() async =>
-      (await SharedPreferences.getInstance()).getBool(key) ?? false;
+      (await SharedPreferences.getInstance()).get(key) == true;
 
   @override
   Future<void> save(bool enabled) async {
@@ -1787,9 +1789,11 @@ final class RecordBackupService extends ChangeNotifier {
   }
 
   Future<void> sync() async {
+    final scope = session.current;
     await start();
     _requireEnabled();
-    final memberId = session.current.memberId;
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
+    final memberId = scope.memberId;
     if (memberId <= 0) throw StateError('Game account is not verified');
     await _enqueue(() => _syncFor(memberId), replacesAutomaticFor: memberId);
   }
@@ -1833,54 +1837,104 @@ final class RecordBackupService extends ChangeNotifier {
   /// A verified backup snapshot is compared with the live database inside a
   /// single SQLite transaction before deletion. Retry if the game wrote in
   /// the interval; continuous writes eventually reject cleanup safely.
-  Future<void> clearLogbookMain() async {
+  // Interactive cleanup is limited to the snapshot the user confirmed.
+  // Sync-backed callers without a dialog may retry with a newer backup.
+  Future<void> clearLogbookMain({
+    ({
+      AccountScope scope,
+      bool backedUp,
+      Map<String, List<Map<String, Object?>>> tables,
+    })?
+    confirmation,
+  }) async {
+    final scope = confirmation?.scope ?? session.current;
     await start();
-    final scope = session.current;
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
-    if (!_enabled || !_hasDirectory) {
-      if (!session.isCurrent(scope)) throw StateError('Game account changed');
+    const changed = 'Game data changed during cleanup; please retry';
+    final backedUp = confirmation?.backedUp ?? (_enabled && _hasDirectory);
+    if (confirmation == null && !backedUp) {
       await databaseFor(scope.memberId).clearAll();
       return;
     }
     await _enqueue(() async {
+      // A pending setEnabled() may complete before this operation starts.
+      if (!session.isCurrent(scope)) throw StateError('Game account changed');
+      if (backedUp != (_enabled && _hasDirectory)) throw StateError(changed);
+      if (!backedUp && confirmation != null) {
+        if (!await databaseFor(
+          scope.memberId,
+        ).clearAllIfSnapshotMatches(confirmation.tables)) {
+          throw StateError(changed);
+        }
+        return;
+      }
       for (var attempt = 0; attempt < 3; attempt++) {
         if (!session.isCurrent(scope)) throw StateError('Game account changed');
         final source = _BackupSourceSnapshot();
         await _syncFor(scope.memberId, sourceSnapshot: source);
         if (!session.isCurrent(scope)) throw StateError('Game account changed');
+        if (confirmation != null &&
+            !_sameTables(source.tables!, confirmation.tables)) {
+          throw StateError(changed);
+        }
         if (await databaseFor(
           scope.memberId,
         ).clearAllIfSnapshotMatches(source.tables!)) {
           return;
         }
+        if (confirmation != null) break;
       }
-      throw StateError('Game data changed during cleanup; please retry');
+      throw StateError(changed);
     });
   }
 
-  Future<int> clearCompositionMain() async {
+  Future<int> clearCompositionMain({
+    ({AccountScope scope, bool backedUp, List<CompositionRecord> records})?
+    confirmation,
+  }) async {
+    final scope = confirmation?.scope ?? session.current;
     await start();
-    final scope = session.current;
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
-    if (!_enabled || !_hasDirectory) {
-      if (!session.isCurrent(scope)) throw StateError('Game account changed');
+    const changed = 'Composition records changed during cleanup; please retry';
+    final backedUp = confirmation?.backedUp ?? (_enabled && _hasDirectory);
+    if (confirmation == null && !backedUp) {
       return compositionStore.clearAll(scope.memberId);
     }
     return _enqueue(() async {
+      if (!session.isCurrent(scope)) throw StateError('Game account changed');
+      if (backedUp != (_enabled && _hasDirectory)) throw StateError(changed);
+      if (!backedUp && confirmation != null) {
+        final removed = await compositionStore.clearAllIfSnapshotMatches(
+          scope.memberId,
+          confirmation.records,
+        );
+        if (removed == null) throw StateError(changed);
+        return removed;
+      }
       for (var attempt = 0; attempt < 3; attempt++) {
         if (!session.isCurrent(scope)) throw StateError('Game account changed');
         final source = _BackupSourceSnapshot();
         await _syncFor(scope.memberId, sourceSnapshot: source);
         if (!session.isCurrent(scope)) throw StateError('Game account changed');
+        if (confirmation != null &&
+            !_sameCompositions(source.compositions!, confirmation.records)) {
+          throw StateError(changed);
+        }
+        // The archive cannot reconstruct older image-only records. Never
+        // delete them as part of a sync-backed cleanup.
+        if (source.compositions!.any((record) => record.snapshotJson == null)) {
+          throw StateError('Legacy compositions cannot be backed up');
+        }
         final removed = await compositionStore.clearAllIfSnapshotMatches(
           scope.memberId,
           source.compositions!,
         );
         if (removed != null) return removed;
+        if (confirmation != null) break;
       }
-      throw StateError(
-        'Composition records changed during cleanup; please retry',
-      );
+      throw StateError(changed);
     });
   }
 
@@ -1888,10 +1942,10 @@ final class RecordBackupService extends ChangeNotifier {
     Future<T> Function(AccountScope scope) operation, {
     AccountScope? expectedScope,
   }) async {
+    final scope = expectedScope ?? session.current;
     await start();
     _requireEnabled();
     if (_exportActive) throw StateError('An export is already in progress');
-    final scope = expectedScope ?? session.current;
     if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
     final memberId = scope.memberId;
@@ -1980,9 +2034,10 @@ final class RecordBackupService extends ChangeNotifier {
   }, expectedScope: expectedScope);
 
   Future<BackupArchive?> selectImport() async {
+    final scope = session.current;
     await start();
     _requireEnabled();
-    final scope = session.current;
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
     if (!scope.isKnown) throw StateError('Game account is not verified');
     final bytes = await port.pickImport();
     if (bytes == null) return null;
@@ -1995,9 +2050,10 @@ final class RecordBackupService extends ChangeNotifier {
   }
 
   Future<void> restore(BackupArchive archive) async {
+    final scope = session.current;
     await start();
     _requireEnabled();
-    final scope = session.current;
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
     archive = await worker.normalize(archive);
     if (!scope.isKnown || archive.memberId != scope.memberId) {
       throw StateError('Backup belongs to another account');

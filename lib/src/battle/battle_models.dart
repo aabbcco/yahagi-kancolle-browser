@@ -47,6 +47,9 @@ enum BattleRank {
 }
 
 class BattleContext {
+  static const unknownMapLabel = '未知海域';
+  static const unknownNodeLabel = '节点未知';
+
   const BattleContext({
     this.mapAreaId = 0,
     this.mapInfoNo = 0,
@@ -77,7 +80,7 @@ class BattleContext {
       ? '演习'
       : mapAreaId > 0 && mapInfoNo > 0
       ? '$mapAreaId-$mapInfoNo'
-      : '未知海域';
+      : unknownMapLabel;
 
   String get nodeLabel {
     if (practice) return '演习';
@@ -85,7 +88,7 @@ class BattleContext {
     if (label != null && label.isNotEmpty) {
       return '$label点';
     }
-    return node > 0 ? '节点 $node' : '节点未知';
+    return node > 0 ? '节点 $node' : unknownNodeLabel;
   }
 
   String get forecastNodeLabel {
@@ -531,11 +534,20 @@ class BattleRecord {
     required this.battle,
     required this.completedAt,
     this.detail,
+    this.hasSortieResult = false,
   });
 
   final LiveBattle battle;
   final DateTime completedAt;
   final BattleDetailSnapshot? detail;
+
+  // A zero map is ambiguous when capture starts mid-battle. Only a confirmed
+  // sortie result can override the legacy practice fallback for such records.
+  final bool hasSortieResult;
+
+  bool get logAsPractice =>
+      battle.context.practice ||
+      (battle.context.mapAreaId == 0 && !hasSortieResult);
 
   BattleRank get rank => battle.rank;
   String get enemyFleetName => battle.enemyFleetName;

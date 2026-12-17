@@ -1421,6 +1421,12 @@ class _CompactStatusMeter extends StatelessWidget {
   }
 }
 
+int? _aircraftCount(OwnedShip ship, int itemId) {
+  // The equipment list skips empty or unknown slots, but onSlot does not.
+  final slot = ship.slotIds.indexOf(itemId);
+  return slot >= 0 && slot < ship.onSlot.length ? ship.onSlot[slot] : null;
+}
+
 class _CompactEquipmentRow extends StatelessWidget {
   const _CompactEquipmentRow({
     required this.ship,
@@ -1440,9 +1446,7 @@ class _CompactEquipmentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final master = equipment.master;
     final isAircraft = _ShipRow._isAircraft(master);
-    final onSlot = isAircraft && index < ship.onSlot.length
-        ? ship.onSlot[index]
-        : null;
+    final onSlot = isAircraft ? _aircraftCount(ship, equipment.owned.id) : null;
     return Material(
       color: appColor(
         context,
@@ -1869,9 +1873,7 @@ class _SelectedEquipmentDetails extends StatelessWidget {
         ? const <EquipmentStatDisplay>[]
         : equipmentStatDisplays(master, bonuses: bonuses);
     final aircraft = _ShipRow._isAircraft(master);
-    final onSlot = aircraft && index < ship.onSlot.length
-        ? ship.onSlot[index]
-        : null;
+    final onSlot = aircraft ? _aircraftCount(ship, equipment.owned.id) : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -3290,9 +3292,7 @@ class _EquipmentCard extends StatelessWidget {
         ? const <EquipmentStatDisplay>[]
         : equipmentStatDisplays(master);
     final isAircraft = _ShipRow._isAircraft(master);
-    final onSlot = isAircraft && index < ship.onSlot.length
-        ? ship.onSlot[index]
-        : null;
+    final onSlot = isAircraft ? _aircraftCount(ship, equipment.owned.id) : null;
     return Container(
       constraints: const BoxConstraints(minHeight: 68),
       padding: const EdgeInsets.fromLTRB(9, 6, 9, 6),

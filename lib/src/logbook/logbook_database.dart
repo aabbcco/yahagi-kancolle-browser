@@ -603,7 +603,13 @@ class LogbookDatabase extends ChangeNotifier {
     _notifyAllChanges();
   }
 
+  // A cleared or restored database can reuse row IDs and keep its account.
+  // Advance this only after the transaction succeeds, before any listener runs.
+  int _replacementGeneration = 0;
+  int get replacementGeneration => _replacementGeneration;
+
   void _notifyAllChanges() {
+    _replacementGeneration++;
     for (final signal in _changeSignals.values) {
       signal.value += 1;
     }
@@ -1023,22 +1029,32 @@ class LogbookDatabase extends ChangeNotifier {
     var mainMvp = '-';
     var escortMvp = '-';
     for (final position in battle.mvpPositions) {
-      if (position >= 6) {
+      // Slot 6 is also the seventh main ship in a single strike fleet.
+      final seventhMain =
+          position == 6 &&
+          battle.friendEscort.isEmpty &&
+          battle.mvpPositions.length == 1;
+      if (position >= 6 && !seventhMain) {
         escortMvp = nameAt(battle.friendEscort, position - 6);
       } else {
         mainMvp = nameAt(battle.friendMain, position);
       }
     }
-    final isPractice = battle.context.practice || battle.context.mapAreaId == 0;
+    final isPractice = record.logAsPractice;
+    final unmappedSortie = !isPractice && battle.context.mapAreaId == 0;
     final id = await db.insert('battle_logs', {
       'timestamp': record.completedAt.millisecondsSinceEpoch,
       'map_area': isPractice ? 0 : battle.context.mapAreaId,
       'map_no': isPractice ? 0 : battle.context.mapInfoNo,
-      'map_name': isPractice ? '演习' : mapName,
+      'map_name': isPractice
+          ? '演习'
+          : unmappedSortie
+          ? BattleContext.unknownMapLabel
+          : mapName,
       'node': isPractice ? 0 : battle.context.node,
       'node_label': isPractice ? '-' : nodeLabel,
       'node_type': isPractice ? '普通战斗' : battle.context.nodeTypeLabel,
-      'map_difficulty': isPractice ? 0 : mapDifficulty,
+      'map_difficulty': isPractice || unmappedSortie ? 0 : mapDifficulty,
       'rank': battle.rank.name,
       'drop_ship_id': battle.dropShipMasterId,
       'drop_ship_ids_json': jsonEncode(battle.dropShipMasterIds),
@@ -1144,6 +1160,7 @@ class LogbookDatabase extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> getSortieRecords({
     int limit = 50,
     int offset = 0,
+    ({int timestamp, int id})? before,
     SortieRecordQuery query = const SortieRecordQuery(),
   }) async {
     final db = await database;
@@ -1186,6 +1203,12 @@ class LogbookDatabase extends ChangeNotifier {
     if (rank.isNotEmpty) {
       clauses.add("record_type = 'battle' AND UPPER(rank) = ?");
       arguments.add(rank);
+    }
+    // Battle and resource IDs are independent. Page in the same order as
+    // the combined result, including entries sharing the same millisecond.
+    if (before != null) {
+      clauses.add('(timestamp < ? OR (timestamp = ? AND id < ?))');
+      arguments.addAll([before.timestamp, before.timestamp, before.id]);
     }
     final whereClause = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
     return db.rawQuery(
@@ -1532,13 +1555,31 @@ class LogbookDatabase extends ChangeNotifier {
     required String shipName,
     required String shipType,
     bool markCollected = false,
+    int? expectedPendingTimestamp,
   }) async {
     final db = await database;
+    // Recheck ownership in the UPDATE. Legacy rows without a pending link
+    // may be filled only when their result is still unknown.
+    const pending = '''
+      EXISTS (
+        SELECT 1 FROM pending_construction_logs AS p
+        WHERE p.record_id = construction_logs.id
+          AND p.dock_id = construction_logs.dock_id
+      )
+    ''';
+    final ownership = expectedPendingTimestamp == null
+        ? '(ship_id IS NULL OR ship_id <= 0 OR $pending)'
+        : 'timestamp = ? AND $pending';
     Future<int> update(DatabaseExecutor executor) => executor.update(
       'construction_logs',
       {'ship_id': shipId, 'ship_name': shipName, 'ship_type': shipType},
-      where: 'id = ? AND dock_id = ?',
-      whereArgs: <Object?>[recordId, dockId],
+      where:
+          '''
+        id = ? AND dock_id = ?
+        AND (ship_id IS NULL OR ship_id <= 0 OR ship_id = ?)
+        AND $ownership
+      ''',
+      whereArgs: <Object?>[recordId, dockId, shipId, ?expectedPendingTimestamp],
     );
     final changed = markCollected
         ? await db.transaction((transaction) async {

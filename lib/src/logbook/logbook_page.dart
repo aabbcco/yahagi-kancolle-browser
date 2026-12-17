@@ -12,6 +12,7 @@ import '../battle/battle_detail_strings.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../battle/battle_controller.dart';
+import '../battle/battle_models.dart' show BattleContext;
 import '../battle/battle_detail_models.dart';
 import '../battle/battle_pills.dart';
 import '../fleet/equipment_type_icon.dart';
@@ -462,12 +463,15 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
   Map<String, List<String>> _sortieStatusesByLabel = const {};
   int _catalogGeneration = 0;
   int _queryGeneration = 0;
+  late int _replacementGeneration;
+  bool _reloadFilterCatalog = false;
   BattleDetailSnapshot? _selectedDetail;
   int? _loadingDetailRowId;
 
   @override
   void initState() {
     super.initState();
+    _replacementGeneration = widget.database.replacementGeneration;
     _changeSignal(widget).addListener(_refreshLatest);
     _loadSortieFilterCatalog();
     _loadMore();
@@ -479,6 +483,8 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     if (oldWidget.database != widget.database ||
         oldWidget.category != widget.category) {
       _changeSignal(oldWidget).removeListener(_refreshLatest);
+      _replacementGeneration = widget.database.replacementGeneration;
+      _reloadFilterCatalog = false;
       _changeSignal(widget).addListener(_refreshLatest);
       _catalogGeneration += 1;
       _sortieFilterCatalog = null;
@@ -525,27 +531,51 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
 
   Future<void> _refreshLatest() async {
     if (!mounted) return;
+    if (_replacementGeneration != widget.database.replacementGeneration) {
+      // Retire old rows, details and reads even while this tab is hidden.
+      // A later insert may be coalesced with the clear/restore notification.
+      setState(() {
+        _replacementGeneration = widget.database.replacementGeneration;
+        _queryGeneration++;
+        _catalogGeneration++;
+        _sortieCatalogLoading = null;
+        _sortieFilterCatalog = null;
+        _operationFilterCatalog = null;
+        _sortieMapsByLabel = const {};
+        _sortieStatusesByLabel = const {};
+        _reloadFilterCatalog = true;
+        _records.clear();
+        _selectedDetail = null;
+        _loadingDetailRowId = null;
+        _loading = false;
+        _refreshing = false;
+        _refreshQueued = false;
+        _hasMore = true;
+      });
+    }
     if (!widget.visible || _refreshing || _loading) {
       _refreshQueued = true;
       return;
     }
-    _loadSortieFilterCatalog(force: true);
+    final catalog = _loadSortieFilterCatalog(force: true);
     _refreshing = true;
     final generation = _queryGeneration;
     try {
+      if (_reloadFilterCatalog) {
+        // Resolve existing filter labels against the replacement snapshot.
+        await catalog;
+        if (!mounted || generation != _queryGeneration) return;
+        _reloadFilterCatalog = false;
+      }
       final latest = <Map<String, dynamic>>[...await _queryRecords()];
       if (!mounted || generation != _queryGeneration) return;
       // Bridge bursts larger than one page before joining the already loaded
       // rows. Every query remains bounded and uses the same filtered keyset.
-      final newestLoadedId = _records.isEmpty
-          ? null
-          : _records.first['id'] as int?;
-      if (widget.category != _LogbookCategory.sortie &&
-          newestLoadedId != null) {
+      if (_records.isNotEmpty) {
         var pageSize = latest.length;
         while (pageSize == _batchSize &&
-            (latest.last['id'] as int) > newestLoadedId) {
-          final next = await _queryRecords(beforeId: latest.last['id'] as int);
+            _isNewer(latest.last, _records.first)) {
+          final next = await _queryRecords(before: latest.last);
           if (!mounted || generation != _queryGeneration) return;
           latest.addAll(next);
           pageSize = next.length;
@@ -581,8 +611,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     _loading = true;
     final generation = _queryGeneration;
     try {
-      final beforeId = _records.isEmpty ? null : _records.last['id'] as int?;
-      final next = await _queryRecords(beforeId: beforeId);
+      final next = await _queryRecords(before: _records.lastOrNull);
       if (!mounted || generation != _queryGeneration) return;
       setState(() {
         _records.addAll(next);
@@ -767,37 +796,50 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     );
   }
 
-  Future<List<Map<String, dynamic>>> _queryRecords({int? beforeId}) =>
-      switch (widget.category) {
-        _LogbookCategory.sortie => widget.database.getSortieRecords(
-          limit: _batchSize,
-          offset: beforeId == null ? 0 : _records.length,
-          query: _sortieRecordQuery,
-        ),
-        _LogbookCategory.expedition => widget.database.getExpeditionRecords(
-          limit: _batchSize,
-          beforeId: beforeId,
-          query: _operationRecordQuery,
-        ),
-        _LogbookCategory.construction => widget.database.getConstructionRecords(
-          limit: _batchSize,
-          beforeId: beforeId,
-          query: _operationRecordQuery,
-        ),
-        _LogbookCategory.development => widget.database.getDevelopmentRecords(
-          limit: _batchSize,
-          beforeId: beforeId,
-          query: _operationRecordQuery,
-        ),
-        _LogbookCategory.retirement => widget.database.getRetirementRecords(
-          limit: _batchSize,
-          beforeId: beforeId,
-          query: _operationRecordQuery,
-        ),
-        _LogbookCategory.resource => Future.value(
-          const <Map<String, dynamic>>[],
-        ),
-      };
+  bool _isNewer(Map<String, dynamic> row, Map<String, dynamic> other) {
+    if (widget.category == _LogbookCategory.sortie) {
+      final time = row['timestamp'] as int;
+      final previous = other['timestamp'] as int;
+      if (time != previous) return time > previous;
+    }
+    return (row['id'] as int) > (other['id'] as int);
+  }
+
+  Future<List<Map<String, dynamic>>> _queryRecords({
+    Map<String, dynamic>? before,
+  }) {
+    final beforeId = before?['id'] as int?;
+    return switch (widget.category) {
+      _LogbookCategory.sortie => widget.database.getSortieRecords(
+        limit: _batchSize,
+        before: before == null
+            ? null
+            : (timestamp: before['timestamp'] as int, id: before['id'] as int),
+        query: _sortieRecordQuery,
+      ),
+      _LogbookCategory.expedition => widget.database.getExpeditionRecords(
+        limit: _batchSize,
+        beforeId: beforeId,
+        query: _operationRecordQuery,
+      ),
+      _LogbookCategory.construction => widget.database.getConstructionRecords(
+        limit: _batchSize,
+        beforeId: beforeId,
+        query: _operationRecordQuery,
+      ),
+      _LogbookCategory.development => widget.database.getDevelopmentRecords(
+        limit: _batchSize,
+        beforeId: beforeId,
+        query: _operationRecordQuery,
+      ),
+      _LogbookCategory.retirement => widget.database.getRetirementRecords(
+        limit: _batchSize,
+        beforeId: beforeId,
+        query: _operationRecordQuery,
+      ),
+      _LogbookCategory.resource => Future.value(const <Map<String, dynamic>>[]),
+    };
+  }
 
   List<Map<String, dynamic>> get _visibleRecords {
     return _records.where(_matchesFilter).toList(growable: false);
@@ -1039,8 +1081,11 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
   }
 
   Future<void> _showFilter() async {
+    final replacement = _replacementGeneration;
     await _loadSortieFilterCatalog();
-    if (!mounted || !widget.visible) return;
+    if (!mounted || !widget.visible || replacement != _replacementGeneration) {
+      return;
+    }
     final button =
         _filterButtonAnchor.currentContext?.findRenderObject() as RenderBox?;
     if (button == null) return;
@@ -1054,7 +1099,12 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
       values: <String, String>{...defaults, ..._filters},
       defaults: defaults,
     );
-    if (selected == null || !mounted || !widget.visible) return;
+    if (selected == null ||
+        !mounted ||
+        !widget.visible ||
+        replacement != _replacementGeneration) {
+      return;
+    }
     _queryGeneration += 1;
     _loading = false;
     _refreshing = false;
@@ -1196,9 +1246,14 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     if (!_hasBattleDetail(row) || _loadingDetailRowId != null) return;
     final rowId = row['id'] as int?;
     if (rowId == null) return;
+    final replacement = _replacementGeneration;
     setState(() => _loadingDetailRowId = rowId);
     final detail = await widget.database.getBattleDetail(rowId ~/ 2);
-    if (!mounted || _loadingDetailRowId != rowId) return;
+    if (!mounted ||
+        _loadingDetailRowId != rowId ||
+        replacement != _replacementGeneration) {
+      return;
+    }
     setState(() {
       _loadingDetailRowId = null;
       _selectedDetail = detail;
@@ -1395,9 +1450,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
       cells: (row) => [
         _TextCell(_formatTime(row['timestamp'])),
         _TextCell(
-          ((row['map_area'] as int? ?? 0) == 0 &&
-                      (row['map_no'] as int? ?? 0) == 0) ||
-                  row['map_name']?.toString().trim() == '演习'
+          _isPracticeRow(row)
               ? '-'
               : _sortieNodeLabel(
                   row['node'],
@@ -1418,10 +1471,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
         _HeavyDamageCell(row),
         _RankCell('${row['rank']}'),
         _TextCell(
-          ((row['map_area'] as int? ?? 0) == 0 &&
-                      (row['map_no'] as int? ?? 0) == 0) ||
-                  row['map_name']?.toString().trim() == '演习' ||
-                  row['enemy_fleet_name'] == '-'
+          _isPracticeRow(row) || row['enemy_fleet_name'] == '-'
               ? '-'
               : '${row['enemy_fleet_name']}',
           localize: false,
@@ -1595,6 +1645,9 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
   String _fullMapLabel(Map<String, dynamic> row) => _formatMapLabel(row);
 
   String _formatMapFilterLabel(String label) {
+    if (label == BattleContext.unknownMapLabel) {
+      return BattleDetailStrings.of(context).localize(label);
+    }
     final suffix = RegExp(r' \((\d+-\d+(?: [甲乙丙丁])?)\)$').firstMatch(label);
     if (suffix == null) return label;
     return '(${suffix[1]}) ${label.substring(0, suffix.start)}';
@@ -1629,6 +1682,14 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     return null;
   }
 
+  bool _isPracticeRow(Map<String, dynamic> row) {
+    final name = row['map_name']?.toString().trim();
+    return name == '演习' ||
+        ((row['map_area'] as int? ?? 0) == 0 &&
+            (row['map_no'] as int? ?? 0) == 0 &&
+            name != BattleContext.unknownMapLabel);
+  }
+
   String _formatMapLabel(
     Map<String, dynamic> row, {
     bool truncateName = false,
@@ -1636,8 +1697,9 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
     final area = row['map_area'] as int? ?? 0;
     final map = row['map_no'] as int? ?? 0;
     final storedName = row['map_name']?.toString().trim() ?? '';
-    if ((area == 0 && map == 0) || storedName == '演习') {
-      return '演习';
+    if (_isPracticeRow(row)) return '演习';
+    if (area == 0 && storedName == BattleContext.unknownMapLabel) {
+      return storedName;
     }
     final number = '$area-$map';
     final name = storedName.isNotEmpty

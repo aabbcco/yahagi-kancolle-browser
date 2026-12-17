@@ -105,12 +105,22 @@ final class _PoiBattleSimulator {
   String _stage = 'unknown';
   bool _airRaid = false;
   bool _nightOnlyMvp = false;
+  int? _enemyMainSlots;
   final List<int> _nightEscortDamage = List<int>.filled(6, 0);
 
   BattlePrediction simulate({
     required String path,
     required Map<String, Object?> data,
   }) {
+    // Empty trailing slots have no ship snapshot but still precede the
+    // escort in absolute target indices. Night packets may omit the roster.
+    if (_enemyEscort.isNotEmpty && _enemyMainSlots == null) {
+      final ids = data['api_ship_ke'];
+      if (ids is List && ids.isNotEmpty) {
+        final width = ids.length - (_int(ids.first) < 0 ? 1 : 0);
+        if (width > 0 && width <= 6) _enemyMainSlots = width;
+      }
+    }
     _prepareNpcFriend(data['api_friendly_info']);
     _airRaid = _airRaid || _airRaidPaths.contains(path);
     _nightOnlyMvp =
@@ -434,9 +444,18 @@ final class _PoiBattleSimulator {
     final damages = _list(map['api_damage']);
     final attackTypes = _list(map[isNight ? 'api_sp_list' : 'api_at_type']);
     final mainFleetRange = _fleetRange(_friendMain);
-    for (var row = 0; row < defenders.length && row < damages.length; row++) {
+    for (var row = 0; row < defenders.length; row++) {
       final targets = _list(defenders[row]);
-      final hits = _list(damages[row]);
+      final hits = row < damages.length ? _list(damages[row]) : const [];
+      if (targets.any((target) => _int(target) >= 0) && hits.isEmpty) {
+        _issues.add(
+          BattleParseIssue(
+            stage: stage,
+            message: 'missing damage for attack row $row',
+          ),
+        );
+        continue;
+      }
       final enemyAttack = row < flags.length
           ? _int(flags[row]) != 0
           : (targets.isNotEmpty && _int(targets.first) < mainFleetRange);
@@ -678,6 +697,11 @@ final class _PoiBattleSimulator {
       ..._friendEscort,
     ]);
     final enemy = _status(<BattleShipSnapshot>[..._enemyMain, ..._enemyEscort]);
+    // A raid is scored from our damage alone. Other grades need observed
+    // ships on both sides, not just placeholder HP for hidden enemies.
+    if (ours.count == 0 || (!_airRaid && enemy.count == 0)) {
+      return BattleRank.unknown;
+    }
     if (_airRaid) {
       final rate = ours.total == 0 ? 0 : ours.lost * 100 / ours.total;
       if (rate <= 0) return BattleRank.ss;
@@ -742,10 +766,18 @@ final class _PoiBattleSimulator {
 
   int _halfSunk(int count) =>
       const <int>[0, 1, 1, 2, 2, 3, 4, 4, 5, 6, 7, 7, 8][count.clamp(0, 12)];
-  int _fleetRange(List<BattleShipSnapshot> fleet) => fleet.fold<int>(
-    identical(fleet, _friendMain) && _friendEscort.isNotEmpty ? 6 : 0,
-    (range, ship) => ship.position >= range ? ship.position + 1 : range,
-  );
+  int _fleetRange(List<BattleShipSnapshot> fleet) {
+    final slots = identical(fleet, _enemyMain)
+        ? _enemyMainSlots ?? 0
+        : identical(fleet, _friendMain) && _friendEscort.isNotEmpty
+        ? 6
+        : 0;
+    return fleet.fold<int>(
+      slots,
+      (range, ship) => ship.position >= range ? ship.position + 1 : range,
+    );
+  }
+
   List<Object?> _list(Object? value) =>
       value is List ? List<Object?>.from(value) : const <Object?>[];
   Map<String, Object?>? _map(Object? value) =>

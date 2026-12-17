@@ -301,6 +301,10 @@ class AppLocalizationsJa extends AppLocalizations {
       '性能とエラーの概要のみを記録し、アカウント、パスワード、ログイン情報は含みません';
 
   @override
+  String get diagnosticLoggingSaveFailed =>
+      '診断ログの設定を保存できませんでした。記録状態を確認してから、もう一度お試しください。';
+
+  @override
   String get telemetryAnonymousStatsTitle => '匿名の端末および利用統計';
 
   @override
@@ -1490,6 +1494,106 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get moraleRecovered => '回復済み';
+
+  @override
+  String get moraleLookupTitle => '士気確認';
+
+  @override
+  String get moraleLookupBriefTitle => '士気概要';
+
+  @override
+  String get moraleLookupTeams => '編成';
+
+  @override
+  String get moraleLookupPresets => '編成記録';
+
+  @override
+  String get moraleLookupFleets => '現在の艦隊';
+
+  @override
+  String get moraleLookupPresetHelp => 'ゲーム内の「編成記録」を開くと読み込めます。';
+
+  @override
+  String get moraleLookupNoPresets => '保存された編成はありません';
+
+  @override
+  String get moraleLookupNoTrackedTeams => '士気確認で「この編成を通知」をオンにすると表示されます。';
+
+  @override
+  String get moraleLookupAwaitingFleet => '艦隊データを待っています';
+
+  @override
+  String get moraleLookupNoShips => '艦娘がいません';
+
+  @override
+  String get moraleLookupLowest => '最低士気';
+
+  @override
+  String get moraleLookupRecovery => '回復まで';
+
+  @override
+  String get moraleLookupMorale => '士気';
+
+  @override
+  String get moraleLookupShip => '艦娘';
+
+  @override
+  String get moraleLookupShipType => '艦種';
+
+  @override
+  String get moraleLookupSortie => '出撃中';
+
+  @override
+  String get moraleLookupExpedition => '遠征中';
+
+  @override
+  String get moraleLookupPartialSortie => '出撃艦あり';
+
+  @override
+  String get moraleLookupPartialExpedition => '遠征艦あり';
+
+  @override
+  String get moraleLookupTrack => 'この編成を通知';
+
+  @override
+  String get moraleLookupOn => 'ON';
+
+  @override
+  String get moraleLookupOff => 'OFF';
+
+  @override
+  String get moraleLookupThreshold => '通知しきい値';
+
+  @override
+  String get moraleLookupThresholdRange => '0～49 の整数を入力してください';
+
+  @override
+  String moraleLookupEstimatedRecovery(String teamName, int minimum) {
+    return '$teamName の士気が回復（推定）・最低 $minimum';
+  }
+
+  @override
+  String moraleLookupConfirmedRecovery(String teamName, int minimum) {
+    return '$teamName の士気が回復・最低 $minimum';
+  }
+
+  @override
+  String get moraleRecoveryNoticeSettingLabel => '士気確認';
+
+  @override
+  String moraleRecoveryNoticeCount(int count) {
+    return '疲労回復通知（$count 編成）';
+  }
+
+  @override
+  String moraleRecoveryNoticeEstimated(String fleetName, int minimumCondition) {
+    return '$fleetName・最低コンディション $minimumCondition 到達見込み';
+  }
+
+  @override
+  String moraleRecoveryNoticeConfirmed(String fleetName, int minimumCondition) {
+    return '$fleetName・最低コンディションが $minimumCondition に到達';
+  }
 
   @override
   String get toggleMoraleMetric => '最低コンディションと回復カウントダウンを切り替える';

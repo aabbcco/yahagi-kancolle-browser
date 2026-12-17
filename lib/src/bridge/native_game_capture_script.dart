@@ -35,8 +35,6 @@ String buildNativeGameCaptureScript() {
     '/kcsapi/api_req_quest/start',
   ]);
   const questSnapshotCooldownMs = 15000;
-  const xhrUrl = Symbol('yahagiCaptureUrl');
-  const xhrMethod = Symbol('yahagiCaptureMethod');
   const binaryCaptureEnabled = __YAHAGI_BINARY_CAPTURE_ENABLED__;
   const utf8Encoder = binaryCaptureEnabled && typeof TextEncoder === 'function'
     ? new TextEncoder()
@@ -72,11 +70,27 @@ String buildNativeGameCaptureScript() {
     return value;
   };
 
+  // URLSearchParams also accepts arbitrary text as a key. Keep opaque bodies
+  // out of the bridge and quest pagination, including raw multipart sections.
+  const formTextParams = (body) => {
+    if (body.indexOf('=') < 1 ||
+        body.includes(String.fromCharCode(10)) ||
+        body.includes(String.fromCharCode(13))) return null;
+    const params = new URLSearchParams(body);
+    for (const key of params.keys()) {
+      const name = key.endsWith('[]') ? key.slice(0, -2) : key;
+      if (!name || /[^a-zA-Z0-9_.-]/.test(name)) return null;
+    }
+    return params;
+  };
+
   const parseRequestParams = (body) => {
     const output = {};
     try {
       if (typeof body === 'string') {
-        for (const [key, value] of new URLSearchParams(body).entries()) {
+        const params = formTextParams(body);
+        if (params === null) return output;
+        for (const [key, value] of params.entries()) {
           if (!sensitiveKeys.has(key)) output[key] = value;
         }
       } else if (
@@ -85,12 +99,6 @@ String buildNativeGameCaptureScript() {
       ) {
         for (const [key, value] of body.entries()) {
           if (!sensitiveKeys.has(key)) output[key] = value;
-        }
-      } else if (typeof FormData !== 'undefined' && body instanceof FormData) {
-        for (const [key, value] of body.entries()) {
-          if (!sensitiveKeys.has(key) && typeof value === 'string') {
-            output[key] = value;
-          }
         }
       }
     } catch (_) {}
@@ -103,16 +111,14 @@ String buildNativeGameCaptureScript() {
     YahagiNativeCapture.postMessage(JSON.stringify(event));
   };
 
-  const publish = ({
+  const publish = (path, {
     method,
-    url,
     requestBody,
     responseBody,
     statusCode,
     transport,
   }) => {
     try {
-      const path = targetPath(url);
       if (path === null || typeof responseBody !== 'string') return;
       if (
         typeof YahagiNativeCapture !== 'object' ||
@@ -168,7 +174,7 @@ String buildNativeGameCaptureScript() {
 
   const requestBodyParams = (body) => {
     try {
-      if (typeof body === 'string') return new URLSearchParams(body);
+      if (typeof body === 'string') return formTextParams(body);
       if (
         typeof URLSearchParams !== 'undefined' &&
         body instanceof URLSearchParams
@@ -185,6 +191,10 @@ String buildNativeGameCaptureScript() {
     } catch (_) {}
     return null;
   };
+
+  // Keep strings as-is. Copy mutable fields before dispatch, without reading streams.
+  const snapshotRequestBody = (body) =>
+    typeof body === 'string' ? body : requestBodyParams(body);
 
   const decodeKcsapiEnvelope = (body) => {
     if (typeof body !== 'string') return null;
@@ -292,9 +302,9 @@ String buildNativeGameCaptureScript() {
       snapshotParams.set('api_tab_id', '0');
       snapshotParams.set('api_page_no', '1');
       snapshotParams.set('yahagi_full_quest_snapshot', '1');
-      publish({
+      // The target set may have changed while fetching the snapshot pages.
+      publish(targetPath(url), {
         method: 'POST',
-        url,
         requestBody: snapshotParams,
         responseBody: JSON.stringify({
           api_result: 1,
@@ -315,48 +325,69 @@ String buildNativeGameCaptureScript() {
     }
   };
 
+  const captureResponse = (event) => {
+    // Recheck the current list at completion. Only quest pages need a snapshot.
+    const path = targetPath(event.url);
+    publish(path, event);
+    if (path === questListPath) {
+      void syncCompleteQuestSnapshot(event.url, event.requestBody);
+    }
+  };
+
   if (typeof window.fetch === 'function') {
     const originalFetch = window.fetch;
     window.fetch = function(...args) {
       const input = args[0];
       const init = args[1];
-      const url =
-        typeof Request !== 'undefined' && input instanceof Request
-          ? input.url
-          : input;
-      const method =
-        init && init.method
-          ? init.method
-          : typeof Request !== 'undefined' && input instanceof Request
-            ? input.method
-            : 'GET';
-      const requestBody = init ? init.body : null;
-      const path = targetPath(url);
-      let requestBodyPromise = Promise.resolve(null);
-      if (path !== null) {
-        requestBodyPromise = requestBody !== null && requestBody !== undefined
-          ? Promise.resolve(requestBody)
-          : typeof Request !== 'undefined' && input instanceof Request
-            ? input.clone().text().catch(() => null)
-            : Promise.resolve(null);
+      let url, method, requestBodyPromise;
+      try {
+        const isRequest = typeof Request !== 'undefined' && input instanceof Request;
+        url = isRequest ? input.url : String(input);
+        const path = targetPath(url);
+        if (path !== null) {
+          method = (init && init.method) || (isRequest ? input.method : 'GET');
+          const requestBody = init ? init.body : null;
+          if (requestBody !== null && requestBody !== undefined) {
+            requestBodyPromise = Promise.resolve(snapshotRequestBody(requestBody));
+          } else if (isRequest) {
+            requestBodyPromise = Promise.resolve(null);
+            const type = (input.headers.get('content-type') || '')
+              .split(';', 1)[0].trim().toLowerCase();
+            if (type === 'multipart/form-data') {
+              // Do not decode file bytes or boundary text as URL parameters.
+              requestBodyPromise = input.clone().formData()
+                .then(requestBodyParams).catch(() => null);
+            } else if (!type || type === 'application/x-www-form-urlencoded' ||
+                       type === 'text/plain') {
+              requestBodyPromise = input.clone().text().catch(() => null);
+            }
+          } else {
+            requestBodyPromise = Promise.resolve(null);
+          }
+        }
+      } catch (_) {
+        // A consumed Request can throw on clone. Leave rejection to fetch.
       }
 
       return originalFetch.apply(this, args).then((response) => {
-        if (path !== null) {
-          const capturedResponse = originalFetchResponse(response);
-          Promise.all([capturedResponse.clone().text(), requestBodyPromise])
-            .then(([responseBody, capturedRequestBody]) => {
-              publish({
-                method,
-                url,
-                requestBody: capturedRequestBody,
-                responseBody,
-                statusCode: response.status,
-                transport: 'fetch',
-              });
-              void syncCompleteQuestSnapshot(url, capturedRequestBody);
-            })
-            .catch(() => {});
+        if (requestBodyPromise) {
+          try {
+            const capturedResponse = originalFetchResponse(response);
+            Promise.all([capturedResponse.clone().text(), requestBodyPromise])
+              .then(([responseBody, capturedRequestBody]) => {
+                captureResponse({
+                  method,
+                  url,
+                  requestBody: capturedRequestBody,
+                  responseBody,
+                  statusCode: response.status,
+                  transport: 'fetch',
+                });
+              })
+              .catch(() => {});
+          } catch (_) {
+            // A mod's original response may be unavailable or already read.
+          }
         }
         return response;
       });
@@ -366,18 +397,54 @@ String buildNativeGameCaptureScript() {
   if (typeof XMLHttpRequest === 'function') {
     const originalOpen = XMLHttpRequest.prototype.open;
     const originalSend = XMLHttpRequest.prototype.send;
+    const requests = new WeakMap();
+    const detach = (xhr, request) => {
+      if (!request || !request.finish) return;
+      const finish = request.finish;
+      request.finish = null;
+      try {
+        if (typeof xhr.removeEventListener === 'function') {
+          xhr.removeEventListener('loadend', finish);
+        }
+      } catch (_) {}
+    };
 
-    XMLHttpRequest.prototype.open = function(method, url, ...rest) {
-      this[xhrMethod] = method;
-      this[xhrUrl] = url;
-      return originalOpen.call(this, method, url, ...rest);
+    XMLHttpRequest.prototype.open = function(method, url) {
+      const previous = requests.get(this);
+      // A game handler can reopen a completed request before our loadend.
+      if (previous && previous.finish && this.readyState === 4) previous.finish();
+      const request = { method, url: null, finish: null };
+      // open fixes the URL even if the caller changes it before send.
+      try { request.url = String(url); } catch (_) {}
+      // OPENED can synchronously dispatch readystatechange and even send.
+      requests.set(this, request);
+      try {
+        const result = originalOpen.apply(this, arguments);
+        detach(this, previous);
+        return result;
+      } catch (error) {
+        if (requests.get(this) === request) {
+          detach(this, request);
+          if (previous) requests.set(this, previous);
+          else requests.delete(this);
+        }
+        throw error;
+      }
     };
 
     XMLHttpRequest.prototype.send = function(body) {
-      const path = targetPath(this[xhrUrl]);
-      
+      const request = requests.get(this);
+      // A duplicate send must let the native method report InvalidStateError
+      // without installing a second listener or disturbing the active one.
+      if (!request || request.finish) return originalSend.apply(this, arguments);
+      const path = targetPath(request.url);
       if (path !== null) {
-        this.addEventListener('loadend', () => {
+        const requestBody = snapshotRequestBody(body);
+        const finish = () => {
+          if (requests.get(this) !== request || request.finish !== finish) return;
+          // The previous request's loadend can follow a reentrant open/send.
+          if (this.readyState > 0 && this.readyState < 4) return;
+          detach(this, request);
           try {
             const originalResponses = window.__yahagiModOriginalResponses;
             let responseBody;
@@ -389,23 +456,31 @@ String buildNativeGameCaptureScript() {
                 ? originalResponses.xhrJson(this) : this.response);
             }
             if (typeof responseBody === 'string') {
-              publish({
-                method: this[xhrMethod],
-                url: this.responseURL || this[xhrUrl],
-                requestBody: body,
+              const url = this.responseURL || request.url;
+              captureResponse({
+                method: request.method,
+                url,
+                requestBody,
                 responseBody,
                 statusCode: this.status,
                 transport: 'xhr',
               });
-              void syncCompleteQuestSnapshot(
-                this.responseURL || this[xhrUrl],
-                body,
-              );
             }
           } catch (_) {}
-        }, { once: true });
+        };
+        request.finish = finish;
+        try {
+          this.addEventListener('loadend', finish);
+        } catch (_) {
+          detach(this, request);
+        }
       }
-      return originalSend.call(this, body);
+      try {
+        return originalSend.apply(this, arguments);
+      } catch (error) {
+        detach(this, request);
+        throw error;
+      }
     };
   }
 })();

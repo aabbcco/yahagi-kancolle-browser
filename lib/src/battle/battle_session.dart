@@ -31,6 +31,7 @@ class BattleSession {
     required this.id,
     required this.context,
     required this.startedAt,
+    this.recoveredAfterGap = false,
     List<BattleShipSnapshot> friendMain = const <BattleShipSnapshot>[],
     List<BattleShipSnapshot> friendEscort = const <BattleShipSnapshot>[],
     List<BattleShipSnapshot> enemyMain = const <BattleShipSnapshot>[],
@@ -45,6 +46,7 @@ class BattleSession {
   final String id;
   final BattleContext context;
   final DateTime startedAt;
+  final bool recoveredAfterGap;
   final int maxDiagnosticPackets;
   final List<BattleShipSnapshot?> friendMainSlots;
   final List<BattleShipSnapshot?> friendEscortSlots;
@@ -69,6 +71,37 @@ class BattleSession {
     _replaceSlots(friendEscortSlots, friendEscort);
     _replaceSlots(enemyMainSlots, enemyMain);
     _replaceSlots(enemyEscortSlots, enemyEscort);
+  }
+
+  // Compare only repeated phases within this node. Keep the original
+  // packet sanitized and never retain a second copy of the raw response.
+  bool containsPhase(String path, Map<String, Object?> data) {
+    late final sanitized = _sanitizeMap(data);
+    for (final packet in _packets) {
+      if (packet.path == path && _sameJson(packet.data, sanitized)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // JSON object order is immaterial. Attack order and ship positions are not.
+  static bool _sameJson(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final key in a.keys) {
+        if (!b.containsKey(key) || !_sameJson(a[key], b[key])) return false;
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_sameJson(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
   }
 
   void appendPacket({

@@ -87,13 +87,18 @@ base class GameStateController extends ChangeNotifier
   void _onAccountChanged() {
     final scope = accountSession!.current;
     if (identical(scope, _accountScope)) return;
+    final previousScope = _accountScope;
     _accountScope = scope;
     _sortieConsumptions.clear();
     _fleetBattleDisplayHold = null;
     _captureContinuityInterrupted = false;
     _sortieCaptureDocumentId = null;
     _hasAcceptedLiveEvent = true;
+    _appliedPort = null;
     if (!scope.isKnown ||
+        (previousScope != null &&
+            previousScope.isKnown &&
+            previousScope.memberId != scope.memberId) ||
         (_state.memberId > 0 && _state.memberId != scope.memberId)) {
       _state = sharedGameData(_state);
     }
@@ -211,27 +216,36 @@ base class GameStateController extends ChangeNotifier
     }
   }
 
-  Future<void> clearQuestsCache() async {
+  Future<void> clearQuestsCache() {
     final scope = accountSession?.current;
-    final store = _questsFor(_state.memberId);
-    if (questProgress != null) {
+    // Order a clear between captures, including a quest list arriving while
+    // persistence is in progress. Never follow a session switch to a new owner.
+    final operation = _queue.then((_) async {
       await _initialization;
-      await _queue;
       if (!_isCurrent(scope)) return;
-      await questProgress!.clear();
-    }
-    if (store != null) {
-      await store.clearQuests();
-    }
-    if (!_isCurrent(scope)) return;
-    _state = _state.copyWith(
-      quests: const {},
-      availableQuests: const {},
-      hasQuestData: false,
-      hasCompleteQuestData: false,
-      activeQuestCount: 0,
-    );
-    notifyListeners();
+      final memberId = _state.memberId;
+      if (scope != null && (!scope.isKnown || scope.memberId != memberId)) {
+        throw StateError('Game account is not verified');
+      }
+      final store = _questsFor(memberId);
+      // Retain the authoritative ledger until both fallback caches are clear.
+      await gameStateStore?.clearAccountQuests(memberId);
+      if (!_isCurrent(scope)) return;
+      await store?.clearQuests();
+      if (!_isCurrent(scope)) return;
+      await questProgress?.clear();
+      if (!_isCurrent(scope)) return;
+      _state = _state.copyWith(
+        quests: const {},
+        availableQuests: const {},
+        hasQuestData: false,
+        hasCompleteQuestData: false,
+        activeQuestCount: 0,
+      );
+      notifyListeners();
+    });
+    _queue = operation.catchError((Object _) {});
+    return operation;
   }
 
   /// Keep a rule replacement in the same order as captured game responses.
@@ -266,6 +280,12 @@ base class GameStateController extends ChangeNotifier
   GameState _state;
   Future<void> _queue = Future<void>.value();
   Future<void> _logbookQueue = Future<void>.value();
+
+  // The capture timestamp is not unique. Keep only a weak reference to
+  // the exact event that supplied the current port snapshot.
+  WeakReference<CapturedApiEvent>? _appliedPort;
+  bool didApplyPort(CapturedApiEvent event) =>
+      identical(_appliedPort?.target, event);
   String? _lastLogbookError;
   String? _lastError;
   String? _lastUpdatedPath;
@@ -352,6 +372,7 @@ base class GameStateController extends ChangeNotifier
   @override
   void interruptCaptureContinuity() {
     _captureContinuityGeneration++;
+    _appliedPort = null;
     _captureContinuityInterrupted = true;
     questProgress?.interruptCaptureContinuity();
     final hadLiveFleetPresets = _state.hasLiveFleetPresets;
@@ -484,6 +505,7 @@ base class GameStateController extends ChangeNotifier
       return;
     }
     final scope = accountSession?.current;
+    if (event.path == '/kcsapi/api_port/port') _appliedPort = null;
     final fleetPresetEvent = GameCapturePathCatalog.fleetPresets.contains(
       event.path,
     );
@@ -607,6 +629,9 @@ base class GameStateController extends ChangeNotifier
           );
           _state = next;
           _lastUpdatedPath = event.path;
+          if (event.path == '/kcsapi/api_port/port') {
+            _appliedPort = WeakReference(event);
+          }
           _lastError = null;
           // Goal transitions must be observed before a following response can
           // claim/remove the task. Ordinary UI updates still coalesce by frame.

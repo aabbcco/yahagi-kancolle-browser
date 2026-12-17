@@ -56,6 +56,27 @@ class GameStateStore {
     return GameState.empty;
   }
 
+  static final _sharedFields = GameStateSerializer.sharedData(
+    GameState.empty,
+  ).keys.toSet();
+
+  Map<String, Object?> _readSharedData(SharedPreferences prefs) {
+    final pending = _pendingMaster;
+    if (pending != null) return pending;
+    final raw = prefs.get(_sharedKey);
+    if (raw is! String) return const {};
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic>) return const {};
+      // Optional fields absent from this account must never be supplied by
+      // private data accidentally present in the shared cache.
+      data.removeWhere((key, _) => !_sharedFields.contains(key));
+      return data;
+    } on FormatException {
+      return const {};
+    }
+  }
+
   Future<GameState> loadForAccount(int memberId) async {
     if (memberId <= 0) return load();
     await flush();
@@ -69,16 +90,56 @@ class GameStateStore {
       if (accountRaw == null) return GameState.empty;
       final account = jsonDecode(accountRaw) as Map<String, dynamic>;
       if (account['memberId'] != memberId) return GameState.empty;
-      final shared = _pendingMaster == null
-          ? jsonDecode(prefs.getString(_sharedKey) ?? '{}') as Map
-          : _pendingMaster!;
+      final shared = _readSharedData(prefs);
+      if (shared.isNotEmpty) {
+        try {
+          final combined = GameStateSerializer.deserialize(
+            jsonEncode({...shared, ...account}),
+            masterShipNames: masterShipNames,
+          );
+          if (combined.memberId == memberId) return combined;
+        } on JsonUnsupportedObjectError {
+          // A JSON exponent can decode as infinity and fail re-encoding.
+          // The validated personal snapshot still has its original encoding.
+        }
+      }
+      // A malformed definition must not erase a valid personal snapshot
+      // when the next port response is saved.
       return GameStateSerializer.deserialize(
-        jsonEncode({...shared, ...account}),
+        accountRaw,
         masterShipNames: masterShipNames,
       );
     } catch (_) {
       return _pendingStates[memberId] ?? GameState.empty;
     }
+  }
+
+  /// Drop only the fallback quest snapshot, preserving unrelated account data.
+  Future<void> clearAccountQuests(int memberId) async {
+    if (memberId <= 0) return;
+    // Finish earlier debounced snapshots first. A failed flush retains its
+    // pending state for retry and could otherwise restore the cleared quests.
+    await flush();
+    if (_pendingStates.containsKey(memberId)) {
+      throw StateError('Game state cache write failed');
+    }
+    final operation = _writes.catchError((Object _) {}).then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      await _migrateLegacy(prefs);
+      final key = _accountKey(memberId);
+      final raw = prefs.getString(key);
+      if (raw == null) return;
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic> || data['memberId'] != memberId) {
+        throw const FormatException('Invalid account cache');
+      }
+      data['quests'] = <String, Object?>{};
+      data['hasQuestData'] = false;
+      data['activeQuestCount'] = 0;
+      await _putString(prefs, key, jsonEncode(data));
+    });
+    _writes = operation;
+    await operation;
   }
 
   Future<void> _migrateLegacy(SharedPreferences prefs) async {

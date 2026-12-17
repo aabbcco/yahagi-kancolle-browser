@@ -200,38 +200,35 @@ class SharedPreferencesNotificationSettingsStore
   @override
   Future<NotificationSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
+    // An unexpected preference type should affect only that field.
+    T? read<T>(String key) {
+      final value = prefs.get(key);
+      return value is T ? value : null;
+    }
+
     return NotificationSettings(
-      master: prefs.getBool(_keyMaster) ?? true,
-      sound: prefs.getBool(_keySound) ?? true,
-      vibration: prefs.getBool(_keyVibration) ?? true,
-      ongoingLive: prefs.getBool(_keyOngoingLive) ?? true,
-      showProgress: prefs.getBool(_keyShowProgress) ?? true,
-      showPercent: prefs.getBool(_keyShowPercent) ?? true,
-      showCountdown: prefs.getBool(_keyShowCountdown) ?? true,
-      expedition: prefs.getBool(_keyExpedition) ?? true,
-      expeditionPreemptSeconds: _sanitizePreempt(
-        prefs.getInt(_keyExpPreempt),
-        60,
-      ),
-      repair: prefs.getBool(_keyRepair) ?? true,
-      repairPreemptSeconds: _sanitizePreempt(
-        prefs.getInt(_keyRepairPreempt),
-        0,
-      ),
-      anchorage: prefs.getBool(_keyAnchorage) ?? true,
+      master: read<bool>(_keyMaster) ?? true,
+      sound: read<bool>(_keySound) ?? true,
+      vibration: read<bool>(_keyVibration) ?? true,
+      ongoingLive: read<bool>(_keyOngoingLive) ?? true,
+      showProgress: read<bool>(_keyShowProgress) ?? true,
+      showPercent: read<bool>(_keyShowPercent) ?? true,
+      showCountdown: read<bool>(_keyShowCountdown) ?? true,
+      expedition: read<bool>(_keyExpedition) ?? true,
+      expeditionPreemptSeconds: _sanitizePreempt(read<int>(_keyExpPreempt), 60),
+      repair: read<bool>(_keyRepair) ?? true,
+      repairPreemptSeconds: _sanitizePreempt(read<int>(_keyRepairPreempt), 0),
+      anchorage: read<bool>(_keyAnchorage) ?? true,
       anchorageMode: AnchorageNotificationMode.fromStorage(
-        prefs.getString(_keyAnchorageMode),
+        read<String>(_keyAnchorageMode),
       ),
-      construction: prefs.getBool(_keyConstruction) ?? true,
+      construction: read<bool>(_keyConstruction) ?? true,
       constructionPreemptSeconds: _sanitizePreempt(
-        prefs.getInt(_keyConstructionPreempt),
+        read<int>(_keyConstructionPreempt),
         0,
       ),
-      morale: prefs.getBool(_keyMorale) ?? true,
-      moralePreemptSeconds: _sanitizePreempt(
-        prefs.getInt(_keyMoralePreempt),
-        0,
-      ),
+      morale: read<bool>(_keyMorale) ?? true,
+      moralePreemptSeconds: _sanitizePreempt(read<int>(_keyMoralePreempt), 0),
       debuffReminderStyle: DebuffReminderStyle.fromStorage(
         prefs.get(_keyDebuffReminderStyle),
       ),
