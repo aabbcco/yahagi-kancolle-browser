@@ -789,3 +789,7 @@
 "lib/src/logbook/battle_detail_page.dart|潜水舰特殊攻击（3·4号舰）"
 "lib/src/logbook/battle_detail_page.dart|激光攻击"
 "lib/src/sortie_experience/sortie_experience_resource_view.dart|桶"
+
+# Pre-sync dualscreen projection fallback literals present before upstream sync.
+"lib/src/dualscreen/bottom_state_projection.dart|未知"
+"lib/src/dualscreen/bottom_state_projection.dart|战斗"
